@@ -230,12 +230,15 @@ passthru=( "${(@)argv[1,-2]}" )   # (@) keeps them separate words, not one joine
 # the home override after it, since the alias itself sets a home path.
 # Recompute this for each queued URL: a drive may have been detached meanwhile.
 select_porn_destination() {
-  # With several drives attached, the one with the most free space wins; a
-  # drive df can't answer for counts as 0, so it is only used when alone.
+  # The drive with the most free space wins, and the system drive is one of
+  # the candidates: the --porn alias already points at ~/Movies/Porn/Downloads,
+  # so when it has the most room nothing is added. A drive df can't answer for
+  # counts as 0.
   local drive best=""
   local -i free best_free=-1
   (( ${passthru[(Ie)--porn]} )) || return 0
   have ls-drives || return 0
+  best_free=$(free_bytes "$HOME/Movies/Porn/Downloads") || best_free=-1
   while IFS= read -r drive; do
     [[ -n "$drive" && -d "$drive/Movies/Porn/Downloads" ]] || continue
     free=$(free_bytes "$drive/Movies/Porn/Downloads") || free=0
