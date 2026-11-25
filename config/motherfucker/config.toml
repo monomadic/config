@@ -194,12 +194,11 @@ engine = "􀢾"  # [search_engines] entries that set no icon of their own
 [commands.SwitchBlade]
 "Debug" = "open -a Switchblade --args --debug --fast-fullscreen"
 "Open ~/Movies/Porn/Downloads" = "open -a Switchblade ~/Movies/Porn/Downloads --args --fast-fullscreen"
-"Open ~/Movies/Porn/Downloads" = "open -a Switchblade ~/Movies/Porn/Downloads --args --debug --fast-fullscreen"
+"Open ~/Movies/Porn/Downloads (Debug)" = "open -a Switchblade ~/Movies/Porn/Downloads --args --debug --fast-fullscreen"
 "Run (Debug, Local Settings)" = "open -a Switchblade --debug --args --fast-fullscreen"
 "Run (Debug, Default Settings)" = "open -a Switchblade --debug --args --fast-fullscreen"
 "Run (Debug, No Settings)" = "open -a Switchblade --debug --args --fast-fullscreen --no-config"
 "fd-media" = "fd-media | switchblade --fast-fullscreen"
-"Open ~/Movies/Porn/Downloads" = "open -a Switchblade ~/Movies/Porn/Downloads --args --fast-fullscreen"
 "Open /Volumes/*/Movies/Porn" = "open -a Switchblade --args --fast-fullscreen /Volumes/*/Movies/Porn"
 "Open Sorted Local" = "$HOME/.local/bin/fd-media --sort-created . ~/Movies/Porn/Downloads | $HOME/.local/bin/switchblade --fast-fullscreen"
 "Open Sorted All" = "$HOME/.local/bin/fd-media --sort-created | $HOME/.local/bin/switchblade --fast-fullscreen"
