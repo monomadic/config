@@ -3,6 +3,7 @@
 import re
 
 from yt_dlp.extractor.common import InfoExtractor
+from yt_dlp.networking.exceptions import HTTPError
 from yt_dlp.utils import (
     ExtractorError,
     clean_html,
@@ -41,6 +42,19 @@ class FaphouseIE(InfoExtractor):
             "Referer": url,
         }
 
+    def _raise_if_country_blocked(self, cause):
+        """
+        Faphouse answers 451 with a "This content is unavailable in your
+        country" page when the uploader has blocked the viewer's country. It
+        is per video (the rest of the site keeps working) and signing in does
+        not lift it, so say so rather than surface a bare HTTP error.
+        """
+        if isinstance(cause, HTTPError) and cause.status == 451:
+            self.raise_geo_restricted(
+                "Faphouse says this video is unavailable in your country "
+                "(HTTP 451): its uploader has blocked this region. Other "
+                "Faphouse videos are unaffected")
+
     def _download_webpage_fallback(self, url, video_id):
         try:
             return self._download_webpage(
@@ -49,6 +63,7 @@ class FaphouseIE(InfoExtractor):
             )
         except ExtractorError as e:
             cause = getattr(e, "cause", None)
+            self._raise_if_country_blocked(cause)
             # best-effort 404 check
             if not (cause and "404" in str(cause)):
                 raise
@@ -443,6 +458,7 @@ class FaphouseModelIE(InfoExtractor):
             )
         except ExtractorError as e:
             cause = getattr(e, "cause", None)
+            FaphouseIE._raise_if_country_blocked(self, cause)
             if not (cause and "404" in str(cause)):
                 raise
 
