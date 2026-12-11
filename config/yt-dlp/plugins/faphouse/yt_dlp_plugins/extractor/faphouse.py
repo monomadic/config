@@ -45,15 +45,17 @@ class FaphouseIE(InfoExtractor):
     def _raise_if_country_blocked(self, cause):
         """
         Faphouse answers 451 with a "This content is unavailable in your
-        country" page when the uploader has blocked the viewer's country. It
-        is per video (the rest of the site keeps working) and signing in does
-        not lift it, so say so rather than surface a bare HTTP error.
+        country" page for videos withheld from the requesting IP's country.
+        It is per video (the rest of the site keeps working) and signing in
+        does not lift it. The decision is made on the IP alone, so a browser
+        whose VPN is an *extension* plays the video while yt-dlp, which only
+        borrows that browser's cookies and connects directly, is refused.
         """
         if isinstance(cause, HTTPError) and cause.status == 451:
             self.raise_geo_restricted(
-                "Faphouse says this video is unavailable in your country "
-                "(HTTP 451): its uploader has blocked this region. Other "
-                "Faphouse videos are unaffected")
+                "Faphouse says this video is unavailable in the country "
+                "this request came from (HTTP 451). yt-dlp connects directly: "
+                "it uses the browser's cookies, not a browser extension's VPN")
 
     def _download_webpage_fallback(self, url, video_id):
         try:
