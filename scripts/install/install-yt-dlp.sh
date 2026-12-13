@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install yt-dlp from uv with curl_cffi, and unlink Homebrew's copy so it cannot
+# Install yt-dlp's nightly build from uv with curl_cffi, and unlink Homebrew's copy so it cannot
 # shadow it. Idempotent — safe to re-run, and re-run is how you repair the drift
 # described below.
 #
@@ -61,13 +61,22 @@ ytdlp_has_impersonation() {
   "$1" --list-impersonate-targets 2>/dev/null | grep -qE 'curl_cffi$'
 }
 
-if ytdlp_has_impersonation "$UV_BIN"; then
-  echo "Checking for yt-dlp updates via uv..."
-  uv tool upgrade yt-dlp
-else
-  echo "Installing yt-dlp with curl_cffi via uv..."
-  uv tool install --upgrade --force yt-dlp --with curl_cffi
-fi
+# Track yt-dlp's nightly channel, not stable. Site extractors (xhamster, PornHub)
+# break between stable releases, and the fix lands in nightly days before the
+# next stable: Dec 2026's xhamster cipher change was fixed on the 9th, stable
+# was still 2026.12.06. yt-dlp publishes nightlies to PyPI as `.devN`
+# pre-releases.
+#
+# The `>=0.dev0` specifier is what opts in: under uv's default prerelease policy
+# a pre-release in a package's own specifier allows pre-releases for that
+# package only. Do NOT use `--prerelease allow` instead — it applies to every
+# package and pulls curl_cffi betas along with it.
+#
+# Runs every time (no "already installed" skip) so that re-running this script,
+# which is what `update yt-dlp` does, moves to the newest nightly. `--upgrade`
+# refreshes curl_cffi to its latest stable too.
+echo "Installing yt-dlp nightly with curl_cffi via uv..."
+uv tool install --force --upgrade 'yt-dlp>=0.dev0' --with curl_cffi
 
 if ! ytdlp_has_impersonation "$UV_BIN"; then
   echo "Error: $UV_BIN still reports no impersonation targets" >&2
