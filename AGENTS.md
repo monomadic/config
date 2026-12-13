@@ -247,7 +247,16 @@ Abner and CLI tools, including the packs on mounted drives under
 `Models/topaz/decrypted`. Copies go to `Backups/topaz-runtime` on external disks
 (`CLEANUP_USB_RUNTIME`) or `<archive>/topaz-runtime` on the Tower. A move verifies
 the complete copy, keeps the original path as a symlink and sends the local
-files to the Trash. The Claude desktop app's Cowork VM bundle (`CLEANUP_CLAUDE_VM`) has
+files to the Trash. App model copy/move can target an external drive and Tower together.
+The external copy is verified first. Move removes the local source only once
+both copies verify. `cleanup storage` compares mounted Video weight locations
+by revision and lists runtime artifacts with matching filename stems and
+versions. Enter compares whole encrypted filename sets by content. Runtime
+filename matches do not establish export completeness.
+`cleanup research` opens individual untracked entries in `topaz-kit/local`,
+with tracked path references in the preview and the existing verified offload
+actions. Exercise these views with `python3 scripts/tests/test_cleanup_storage.py`.
+The Claude desktop app's Cowork VM bundle (`CLEANUP_CLAUDE_VM`) has
 a row that only ever trashes it — set both empty in tests.
 Topaz rows come from `bin/lib/cleanup-topaz-models.py`, which follows
 composite models (Starlight Mini) so their parts aren't reported as unused. The

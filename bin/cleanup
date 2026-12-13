@@ -23,6 +23,10 @@
 #   Topaz runtime models ▸  unencrypted model folders used by Abner and CLI tools.
 #                       Copy or move local models to external storage. A move
 #                       leaves a symlink so tools keep finding the same path.
+#   Model storage ▸     Video weight locations, revision-named runtime artifacts,
+#                       and on-demand comparison of encrypted weight sets.
+#   Research data ▸     individual entries in topaz-kit/local, with references
+#                       from tracked files and verified offload actions.
 #   Large files ▸       files over 250M in ~/Movies ~/Music ~/Downloads ~/Pictures
 #   ~/src ▸             repos (dirty / unpushed work flagged), worktrees, cargo
 #                       target dirs, and big folders inside a repo that git
@@ -39,7 +43,7 @@
 #              ctrl-r rescan
 #
 #   cleanup              main menu
-#   cleanup topaz        jump straight into a submenu (topaz | runtime | files | src | ytdlp)
+#   cleanup topaz        jump straight into a submenu (topaz | storage | runtime | research | files | src | ytdlp)
 #   cleanup --list [v]   print a view and exit (no fzf)
 #
 # CLEANUP_ROOTS      dirs searched for worktrees and cargo projects (default $HOME)
@@ -287,7 +291,50 @@ sync_row() {  # target — after sync_target; uses total and nice from scan_sync
 
 # --- scanners: Topaz -----------------------------------------------------------
 
+storage_roots() {
+  local key drive base
+  local -a archives
+  reply=()
+  [[ -n $models_dir ]] && reply+=(--root weights Mac "$models_dir")
+  for key in ${(ok)runtime_dirs}; do
+    reply+=(--root runtime "Mac/$key" "$runtime_dirs[$key]")
+  done
+  local -a locations=("$reply[@]")
+  usb_drives
+  for drive in "$reply[@]"; do
+    locations+=(--root weights "${drive:t}" "$drive/$usb_topaz"
+                --root runtime "${drive:t}/Models" "$drive/Models/topaz/decrypted")
+    archives+=("$drive/$usb_runtime")
+  done
+  if tower_up; then
+    locations+=(--root weights Tower "$arch_topaz")
+    archives+=("$archive/topaz-runtime")
+  fi
+  for base in "$archives[@]"; do
+    local label=${${base%/$usb_runtime}:t}
+    [[ $base == $archive/topaz-runtime ]] && label=Tower
+    for key in $base/*(N/); do
+      locations+=(--root runtime "$label/archive/${key:t}" "$key")
+    done
+  done
+  reply=("$locations[@]")
+}
+
+scan_storage() {
+  storage_roots
+  local code summary
+  {
+    row 0 '▸' menu topaz - model c 'Manage app weights · copy, move or restore'
+    row 0 '▸' menu runtime - model c 'Manage runtime packs · copy, move or reveal'
+  } | format > "$CLEANUP_TMP/list.storage"
+  python3 "$dotfiles/bin/lib/cleanup-model-storage.py" scan "$CLEANUP_TMP/storage.json" "$reply[@]" |
+    while IFS=$'\t' read -r code summary; do
+      row 0 '·' model-storage "$code" - model c "$code  $summary"
+    done | format >> "$CLEANUP_TMP/list.storage"
+}
+
 scan_topaz() {
+  row 0 "▸" menu storage - model c "Topaz Video model storage · compare weight and runtime locations"
   [[ -d $models_dir || -d $photo_models ]] || return
   local raw=$CLEANUP_TMP/sub-topaz.raw
   local -a lines; local l kind key name wb cb n uses kb text risk what
@@ -306,7 +353,7 @@ scan_topaz() {
       model)
         (( nmodels++, total += kb ))
         if (( uses == 0 )); then
-          risk=s what="${c_amb}unused by any preset${o}"; (( unused_kb += kb, unused_n++ ))
+          risk=c what="${c_amb}no enabled preset reference${o}"; (( unused_kb += kb, unused_n++ ))
         else risk=c what="${dim}used by $uses preset${${uses:#1}:+s}${o}"; fi
         [[ $name == $key ]] && name=
         human $(( wb / 1024 )); local w=$REPLY; human $(( cb / 1024 ))
@@ -314,7 +361,7 @@ scan_topaz() {
         ;;
       store)
         (( total += kb ))
-        if (( uses == 0 )); then risk=s what="${c_amb}unused by any preset${o}"; (( unused_kb += kb, unused_n++ ))
+        if (( uses == 0 )); then risk=c what="${c_amb}no enabled preset reference${o}"; (( unused_kb += kb, unused_n++ ))
         else risk=c what="${dim}used by $uses preset${${uses:#1}:+s}${o}"; fi
         row $kb - tstore $models_dir/models/$key - model $risk "Starlight store $key ${dim}(neuroserver)${o}  $what" >> $raw
         ;;
@@ -334,7 +381,7 @@ scan_topaz() {
   format < $raw > $CLEANUP_TMP/list.topaz
 
   human $(( total + photo_kb ))
-  row $(( total + photo_kb )) - menu topaz - topaz c "Topaz app models ${ICON[more]}  ${dim}$nmodels models · $unused_n unused$( (( unused_kb )) && { human $unused_kb; print -n " ($REPLY)" } )$( (( photo_kb )) && { human $photo_kb; print -n " · Photo $REPLY" } )${o}"
+  row $(( total + photo_kb )) - menu topaz - topaz c "Topaz app models ${ICON[more]}  ${dim}$nmodels models · $unused_n without preset references$( (( unused_kb )) && { human $unused_kb; print -n " ($REPLY)" } )$( (( photo_kb )) && { human $photo_kb; print -n " · Photo $REPLY" } )${o}"
 
   # A store the presets have given up on is the easiest big win.
   if [[ -d $models_dir/models/slp25m ]] && head -1 $presets_dir/enhancement/starlight-precise-25.toml 2>/dev/null | grep -q '^# Disabled'; then
@@ -575,6 +622,10 @@ scan_data() {
   for d in $src_dir/*(N/); do
     [[ -e $d/.git ]] || continue
     du -sk -- $d/*(DN/) 2>/dev/null | while IFS=$'\t' read -r kb sub; do
+      if [[ $sub == $research_dir ]]; then
+        row $kb - menu research - data c "topaz-kit/local · browse research items"
+        continue
+      fi
       (( kb >= data_kb )) || continue
       (( ${data_skip[(Ie)${sub:t}]} )) && continue
       [[ -e $sub/CACHEDIR.TAG ]] && continue
@@ -587,6 +638,39 @@ scan_data() {
     human $total
     tip 25 "$n folders ($REPLY) inside repos aren't tracked by git  ${dim}→ ~/src ${ICON[more]}: move them to the Tower or a drive${o}"
   fi
+}
+
+research_repo=$src_dir/topaz-kit
+research_dir=$research_repo/local
+
+research_untracked() {
+  local p=$1 tracked
+  [[ ${p:h} == $research_dir && ! -L $research_repo && ! -L $research_dir && -e $research_repo/.git ]] || return 1
+  tracked=$(git -C "$research_repo" --literal-pathspecs ls-files -- "local/${p:t}") || return 1
+  [[ -z $tracked ]]
+}
+
+scan_research() {
+  local p kb tracked item
+  local -A protected
+  : > "$CLEANUP_TMP/list.research"
+  [[ -e $research_repo/.git && ! -L $research_repo && ! -L $research_dir ]] || return
+  local tracked_file=$CLEANUP_TMP/research-tracked
+  git -C "$research_repo" ls-files -z -- local > "$tracked_file" || return
+  while IFS= read -r -d '' tracked; do
+    item=${tracked#local/}; protected[${item%%/*}]=1
+  done < "$tracked_file"
+  {
+    for p in $research_dir/*(N); do
+      [[ $p == *[$'\t\n\r']* || -n ${protected[${p:t}]} ]] && continue
+      if [[ -L $p ]]; then
+        row 0 '↗' runtime-location "$p" - data c "${p:t} · linked → $(readlink "$p")"
+      elif [[ -d $p || -f $p ]]; then
+        kb_of "$p"; kb=$REPLY
+        row $kb - research-item "$p" - data c "${p:t}"
+      fi
+    done
+  } | format > "$CLEANUP_TMP/list.research"
 }
 
 scan_src() {
@@ -753,6 +837,8 @@ list_main() {
 list_view() {
   case $1 in
     main) list_main ;;
+    storage|research)
+      scan_$1 && cat "$CLEANUP_TMP/list.$1" ;;
     topaz|runtime|files|src|ytdlp)
       : > $CLEANUP_TMP/drop
       rm -f $CLEANUP_TMP/list.$1
@@ -764,7 +850,9 @@ list_view() {
 # A full scan takes a while, so after an action the menu is redrawn from the
 # last scan minus the rows that action dealt with. ctrl-r rescans for real.
 relist() {
-  [[ -e $CLEANUP_TMP/list.$1 ]] || { list_view $1; return }
+  if [[ $1 == storage || $1 == research || ! -e $CLEANUP_TMP/list.$1 ]]; then
+    list_view $1; return
+  fi
   if [[ -s $CLEANUP_TMP/drop ]]; then grep -vFf $CLEANUP_TMP/drop $CLEANUP_TMP/list.$1
   else cat $CLEANUP_TMP/list.$1
   fi
@@ -852,7 +940,17 @@ pick_dest() {  # verb
       free_kb $drives[i]; human ${REPLY:-0}
       print -r -- "  [$i] ${drives[i]:t} ${dim}$REPLY free${o}"
     done
-    choose '  [c]ancel' t {1..$#drives} c
+    local -a choices=(t {1..$#drives})
+    if [[ $2 == allow-both ]]; then
+      print -r -- '  [b] Tower and an external drive'
+      choices+=(b)
+    fi
+    choose '  [c]ancel' "$choices[@]" c
+    if [[ $REPLY == b ]]; then
+      both=1
+      if (( $#drives == 1 )); then REPLY=1
+      else choose '  external drive number or [c]ancel' {1..$#drives} c; fi
+    fi
     case $REPLY in
       c) return 1 ;;
       t) ;;
@@ -869,7 +967,7 @@ pick_dest() {  # verb
 # The same for a Topaz model; also sets tdest, the archive dir there.
 topaz_dest() {
   local ttower
-  pick_dest $1 || return 1
+  pick_dest $1 allow-both || return 1
   if (( ttower )); then tdest=$arch_topaz; else tdest=$troot/$usb_topaz; fi
 }
 
@@ -955,16 +1053,28 @@ runtime_action() {  # model path, source namespace
 # Sets msg, before and keep_row in run() (dynamic scope); fails on cancel.
 topaz_action() {  # label hsz sub paths… — and `extra`: what goes with a move or delete
   local label=$1 hsz=$2 sub=$3; shift 3
-  local tdest troot tname
+  local tdest troot tname mode where both=0
   choose "$label ($hsz): [y] copy · [m]ove · [d]elete · [c]ancel" y m d c
-  case $REPLY in
-    y) topaz_dest 'copy' || return 1
+  mode=$REPLY
+  case $mode in
+    y|m)
+       local verb=copy
+       [[ $mode == m ]] && verb=move
+       topaz_dest "$verb" || return 1
        topaz_put "$sub" "$@" || { pause; return 1 }
-       msg="copied $label to $tname — the local copy stays"; before=0 keep_row=1 ;;
-    m) topaz_dest 'move' || return 1
-       topaz_put "$sub" "$@" || { pause; return 1 }
-       rm -rf -- "$@" $extra
-       msg="moved $label to $tname and removed it here ($hsz)" ;;
+       where=$tname
+       if (( both )); then
+         tower_mount || fail "verified on $where; could not mount Tower. Local files retained"
+         troot=$tower tname=Tower tdest=$arch_topaz
+         topaz_put "$sub" "$@" || fail "verified on $where; Tower verification failed. Local files retained"
+         where+=" and Tower"
+       fi
+       if [[ $mode == m ]]; then
+         rm -rf -- "$@" $extra || fail "verified on $where; local removal incomplete"
+         msg="moved $label to $where and removed it here ($hsz)"
+       else
+         msg="copied $label to $where — the local copy stays"; before=0 keep_row=1
+       fi ;;
     d) confirm_always "delete $label for good? $delete_note" || return 1
        rm -rf -- "$@" $extra
        msg="deleted $label ($hsz)" ;;
@@ -1221,6 +1331,10 @@ run() {
       pause
       ;;
 
+    model-storage)
+      storage_roots
+      python3 "$dotfiles/bin/lib/cleanup-model-storage.py" verify "$CLEANUP_TMP/storage.json" "$a1" "$reply[@]" || fail "could not verify $a1"
+      pause; return ;;
     runtime-model)
       runtime_action $a1 $a2 || return
       ;;
@@ -1313,7 +1427,10 @@ run() {
       esac
       ;;
 
-    file|plain|data)
+    file|plain|data|research-item)
+      if [[ $kind == research-item ]]; then
+        research_untracked "$a1" && [[ ! -L $a1 ]] || fail "research path changed; rescan"
+      fi
       [[ -e $a1 ]] || fail "$a1 is gone"
       what=${a1:t}
       path_action $a1 || return
@@ -1441,6 +1558,8 @@ advice() {
     menu)
       print c
       case $a1 in
+        storage) print -r -- 'Browse encrypted Video weights and revision-named runtime artifacts on mounted stores. Enter on a revision compares encrypted sets.' ;;
+        research) print -r -- 'Inspect individual topaz-kit/local entries and their tracked references before moving them.' ;;
         topaz) print -r -- 'Opens the official Topaz Video and Photo model stores, including encrypted weights and compiled caches. Use the app or topaz-fetch-models to download supported weights again.' ;;
         runtime) print -r -- 'Opens unencrypted Topaz model packs used by Abner and command-line tools. The total shows local disk usage. Models on mounted drives are listed with their locations.' ;;
         files) print -r -- "Opens the biggest files in ${(j:, :)big_nice}. Each can be moved to the Tower, trashed, or revealed in Finder." ;;
@@ -1500,6 +1619,12 @@ advice() {
     file)
       print c
       print -r -- 'One large file. Move copies it to the Tower (Backups/offloaded/, same path as here) or an external drive, compares file contents, names and symlink targets, then trashes the local copy. Trashing alone is recoverable until you empty the Trash.' ;;
+    model-storage)
+      print c
+      print -r -- 'Runtime matches use filenames. A match does not establish variant coverage or inference support. Enter reads matching encrypted sets and verifies SHA-256.' ;;
+    research-item)
+      print c
+      print -r -- 'Enter to move this entry, optionally keeping its original path as a symlink. Tracked references below can help identify the consumers. Missing references do not establish that it can be rebuilt.' ;;
     data)
       print c
       print -r -- "A folder inside a repo that git doesn't track: no file in it is committed, so it is not on the remote and nothing rebuilds it. Move copies it to the Tower (Backups/offloaded/, same path as here) or an external drive ($usb_offload/), compares file contents, names and symlink targets, then trashes the local copy."
@@ -1762,6 +1887,13 @@ preview() {
         print 'Directory is gone — enter drops its stale record from the repo.'
       fi
       ;;
+    model-storage)
+      python3 "$dotfiles/bin/lib/cleanup-model-storage.py" detail "$CLEANUP_TMP/storage.json" "$a1" ;;
+    research-item)
+      print -r -- "$a1"
+      print -r -- 'Tracked files mentioning this path (first 20):'
+      git -C "$research_repo" grep -IlF -- "local/${a1:t}" | head -20
+      [[ -d $a1 ]] && listing "$a1" ;;
     runtime-model|runtime-location)
       print -r -- $a1
       [[ -d $a1 ]] && listing $a1 ;;
@@ -1838,7 +1970,7 @@ for dep in fd fzf; do
 done
 
 case ${1:-main} in
-  main|topaz|runtime|files|src|ytdlp) view ${1:-main} ;;
-  *) print -u2 "cleanup: unknown view '$1' (main | topaz | runtime | files | src | ytdlp)"; exit 2 ;;
+  main|topaz|storage|runtime|research|files|src|ytdlp) view ${1:-main} ;;
+  *) print -u2 "cleanup: unknown view '$1' (main | topaz | storage | runtime | research | files | src | ytdlp)"; exit 2 ;;
 esac
 exit 0
