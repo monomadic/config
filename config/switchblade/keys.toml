@@ -1,4 +1,4 @@
-"cmd+enter" = "triple_play"  # three clips at once — `3` here is a library switch below
+# "cmd+enter" = "triple_play"  # (off: cmd+enter is "reveal" below; a key may appear once) three clips at once — `3` here is a library switch below
 tab = "cinema"  # selected clip fills the window on black; Esc or Tab exits
 R = "reload"  # re-read the selected clip: fresh stat, cache lookup, metadata
 g = "jump_first"  # first clip: top of the grid, left end of the strip
@@ -32,7 +32,7 @@ o = "library_picker"
 "cmd+o" = "exec mpv-send play {path}"
 p = "prev"
 "cmd+r" = "reload_library"
-"cmd+shift+r" = "reload_library"
+"cmd+enter" = "reveal"
 r = "reveal"
 s = "shuffle_library"  # shuffle the whole grid in place ("shuffle" also works)
 e = "exec '/Users/nom/.local/bin/kitty-launch --os-window --hold-on-fail --interactive --cwd {dir} -- tagform {path}'"
@@ -81,3 +81,7 @@ pad_r3 = "jump_random"
 space = "toggle_pause"  # parks the stream; seeks, another clip or leaving resume it
 pad_south = "toggle_pause"
 # tab = "none"  # example: stop Tab from dropping out of cinema
+"cmd+enter" = "reveal"  # the built-in here is zoom_in (grow the stage)
+
+[quickview]
+"cmd+enter" = "reveal"  # same in the strip view

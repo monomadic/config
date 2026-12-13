@@ -21,5 +21,6 @@
   "feedbackDrafts": "off",
   "alwaysThinkingEnabled": true,
   "tui": "fullscreen",
-  "switchModelsOnFlag": true
+  "switchModelsOnFlag": true,
+  "agentPushNotifEnabled": true
 }

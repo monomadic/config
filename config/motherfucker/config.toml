@@ -187,6 +187,10 @@ engine = "􀢾"  # [search_engines] entries that set no icon of their own
 "Mount Jobs" = "/Users/nom/.local/bin/kitty-launch -- open -j -g smb://m4.local/jobs & yazi /Volumes/jobs"
 "Open Jobs (Yazi)" = "/Users/nom/.local/bin/kitty-launch -- open -j -g smb://m4.local/jobs ; yazi /Volumes/jobs"
 
+[commands.ChordProLive]
+"Open Library" = "open -a ChordProLive --args ~/Library/Mobile\ Documents/com\~apple\~CloudDocs/Music/Tablature/ChordPro"
+"Build" = "kitty-launch --float --hold-on-fail --interactive -- /Users/nom/src/chordpro-live/packaging/build-app.sh --open --install"
+
 # Per-app subcommands: with a matching row selected (app, running app, or
 # [shortcuts] entry — matched case-insensitively by name), ⇥ lists these
 # instead of activating the row; enter runs one via `sh -c`, like a shortcut.

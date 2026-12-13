@@ -45,7 +45,7 @@ ICON_MAPPINGS=(
   "ForkLift.app|folder-full-blue.icns"
   "Logic Pro.app|logic-pro-01.icns"
   "Helium.app|Applications/Helium.png"
-  "kitty.app|Kitty.png"
+  "kitty.app|Applications/Kitty.png"
   "Numi.app|numi.icns"
   "Spotify.app|spotify-02.icns"
   "Telegram Desktop.app|telegram.icns"
