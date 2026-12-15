@@ -1,0 +1,40 @@
+#!/usr/bin/env zsh
+# yt-dlp-temp-dir — print where yt-dlp should keep in-progress downloads.
+#
+#   yt-dlp-temp-dir
+#
+# A locally attached drive opts in by having a `.cache` folder in its root.
+# Of the drives that do, the one with the most free space wins and the answer
+# is <drive>/.cache/yt-dlp-tmp. With no such drive mounted it falls back to
+# ~/.cache/yt-dlp-tmp on the internal disk, which is small: partial downloads
+# used to fill it.
+#
+# zshrc exports the answer as YT_DLP_TEMP_DIR (cached until the set of mounted
+# volumes changes), and config/yt-dlp/config reads that variable.
+#
+# YT_DLP_TEMP_FALLBACK  the no-drive answer (default ~/.cache/yt-dlp-tmp)
+# YT_DLP_TEMP_ROOTS     newline-separated `.cache` folders to choose from
+#                       instead of asking ls-drives (for tests)
+
+fallback=${YT_DLP_TEMP_FALLBACK:-$HOME/.cache/yt-dlp-tmp}
+
+if (( ${+YT_DLP_TEMP_ROOTS} )); then
+  roots=(${(f)YT_DLP_TEMP_ROOTS})
+else
+  # `external`, not `local`: the boot volume must never be picked here.
+  roots=(${(f)"$(ls-drives external --subpath=.cache 2>/dev/null)"})
+fi
+
+best= best_kb=-1
+for r in $roots; do
+  [[ -d $r && -w $r ]] || continue
+  kb=$(df -Pk -- $r 2>/dev/null | awk 'NR == 2 {print $4}')
+  [[ $kb == <-> ]] || continue
+  (( kb > best_kb )) && best=$r best_kb=$kb
+done
+
+if [[ -n $best ]]; then
+  print -r -- ${best%/}/yt-dlp-tmp
+else
+  print -r -- $fallback
+fi

@@ -17,7 +17,12 @@
 # pipeline below.
 --merge-output-format mkv
 --remux-video mkv
---paths "temp:~/.cache/yt-dlp-tmp"
+# in-progress downloads go wherever zshrc's YT_DLP_TEMP_DIR points: the
+# external drive with a root `.cache` folder and the most free space (see
+# bin/yt-dlp-temp-dir), not the internal disk they used to fill. yt-dlp expands
+# the variable itself; run from something that doesn't inherit a shell's
+# environment, it is left as literal text and yt-dlp makes a folder of that name.
+--paths "temp:$YT_DLP_TEMP_DIR"
 --paths "infojson:~/Library/Mobile Documents/com~apple~CloudDocs/Sync/JSON"
 --output "%(channel,uploader|Unknown Channel)s/%(title)s [%(id)s].%(ext)s"
 --output "infojson:%(extractor)s_%(id)s"

@@ -16,7 +16,21 @@ export TAILSCALE_DNS_NAME="eel-beardie.ts.net"
 export YT_DLP_ARCHIVE_FILE="$ICLOUD_HOME/Sync/archive.txt"
 export YT_DLP_BATCH_FILE="$ICLOUD_HOME/Sync/links.txt"
 export YT_DLP_JSON_DIR="$ICLOUD_HOME/Sync/JSON"
-export YT_DLP_TEMP_DIR="$HOME/.cache/yt-dlp-tmp"
+# In-progress downloads go to the external drive with a root `.cache` folder
+# and the most free space (bin/yt-dlp-temp-dir); config/yt-dlp/config reads
+# this variable. The picker costs ~0.3s, so its answer is cached until a volume
+# mounts or unmounts, which is when /Volumes itself changes. A shell opened
+# before a drive was unplugged keeps the old answer.
+() {
+  local cache=$ZSH_CACHE_DIR/yt-dlp-temp-dir dir
+  if [[ -s $cache && $cache -nt /Volumes ]]; then
+    dir=$(<$cache)
+  else
+    dir=$(yt-dlp-temp-dir 2>/dev/null)
+    [[ -n $dir ]] && print -r -- $dir >| $cache
+  fi
+  export YT_DLP_TEMP_DIR=${dir:-$HOME/.cache/yt-dlp-tmp}
+}
 export YT_DLP_THUMBCACHE_DIR="$ICLOUD_HOME/Sync/ThumbCache"
 
 export COLOR_C64_DARK_BLUE=#030D43
