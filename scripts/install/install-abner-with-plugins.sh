@@ -69,10 +69,9 @@ if [[ -L "$plugins" || -e "$plugins/.git" || -L "$plugins/.git" ]]; then
     git -C "$abner" checkout-index -z --stdin
 fi
 _gsi_sync "$abner" >/dev/null
-if [[ ! -f "$plugins/defaults/rife-metal/Cargo.toml" ]]; then
-  printf 'Update the Abner checkout at %s to a revision with built-in plugins and retry.\n' "$abner" >&2
-  exit 1
-fi
+mkdir -p -- "$plugins"
+checkout rife-metal-rs
+_gsi_sync "$repo_home/rife-metal-rs" >/dev/null
 
 checkout topaz-rs
 _gsi_sync "$repo_home/topaz-rs" >/dev/null
@@ -80,6 +79,7 @@ checkout inpaint-video
 _gsi_sync "$repo_home/inpaint-video" >/dev/null
 
 failed=0
+link_plugin rife-metal-rs rife-metal || failed=1
 for plugin in "${topaz_plugins[@]}"; do
   link_plugin topaz-rs "$plugin" || failed=1
 done
@@ -90,9 +90,9 @@ fi
 
 # The Abner commit alone cannot detect provider updates or a plain app install.
 # Track the source revisions and the exact executable installed by this script.
-build_state="${topaz_plugins[*]} inpaint-video | "
+build_state="${topaz_plugins[*]} inpaint-video rife-metal | "
 rebuild=0
-for repo in "$abner" "$repo_home/topaz-rs" "$repo_home/inpaint-video"; do
+for repo in "$abner" "$repo_home/topaz-rs" "$repo_home/inpaint-video" "$repo_home/rife-metal-rs"; do
   revision=$(git -C "$repo" rev-parse HEAD)
   build_state+="$revision "
   if _gsi_local_changes "$repo"; then
@@ -102,7 +102,7 @@ for repo in "$abner" "$repo_home/topaz-rs" "$repo_home/inpaint-video"; do
 done
 
 manifests=("$plugins"/*/Cargo.toml)
-if (( ${#manifests[@]} != ${#topaz_plugins[@]} + 1 )); then
+if (( ${#manifests[@]} != ${#topaz_plugins[@]} + 2 )); then
   printf '  Additional local plugins are present; checking the build again.\n'
   rebuild=1
 fi
