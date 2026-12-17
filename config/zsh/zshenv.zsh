@@ -44,3 +44,12 @@ export LC_ALL="en_US.UTF-8"
 
 # Machine-local secrets (gitignored; see .env.example)
 [[ -f $DOTFILES_DIR/.env ]] && source $DOTFILES_DIR/.env
+
+# Topaz research data. The working set lives beside the topaz-kit and topaz-rs
+# checkouts on the Laptop 1TB drive; with that drive unplugged these stay unset
+# and topaz-kit's scripts fall back to the copy on DiscPro2TB.
+() {
+  local store="/Volumes/Laptop 1TB/src/topaz-store"
+  [[ -d $store/topaz-kit ]] && export TOPAZ_KIT_STORE=${TOPAZ_KIT_STORE:-$store/topaz-kit}
+  [[ -d $store/Models/topaz/decrypted ]] && export TOPAZ_DECRYPTED=${TOPAZ_DECRYPTED:-$store/Models/topaz/decrypted}
+}
