@@ -33,7 +33,6 @@ libraries = [
   { name = "Private Sorted Safe", exec = "fd-media --sort-created --match-string Alice . ~/Movies/Private /Volumes/*/Movies/Private" },
   { name = "Private", exec = "fd-media --sort-created . ~/Movies/Private /Volumes/*/Movies/Private" },
   "~/Movies/Private",
-  { name = "All", path = "{/Volumes/*,~}/Movies/Porn" },
 ]
 ignore = [".*", "_*", "*_.*"]
 drive_path = "/Movies/Porn"
