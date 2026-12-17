@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Update the provider checkouts and install a composed Abner.app.
+# Update the provider checkouts, link every Abner plugin we work on, and
+# install a composed Abner.app.
 . "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/git-source-install.sh"
 
 if [[ ${1:-} == -h || ${1:-} == --help ]]; then
-  printf 'Usage: %s [repo-home]\nDefaults to SRC_PATH or ~/src. FORCE=1 rebuilds the app.\n' "${0##*/}"
+  printf 'Usage: %s [repo-home]\nDefaults to SRC_PATH or ~/src. FORCE=1 rebuilds the app.\nNO_RESEARCH=1 leaves out the topaz-kit research adapters.\n' "${0##*/}"
   exit 0
 fi
 if (( $# > 1 )); then
@@ -20,7 +21,42 @@ app=/Applications/Abner.app
 launcher="$app/Contents/MacOS/abner"
 installed_binary="$launcher-bin"
 stamp="$plugins/.launcher/config-install-state"
-topaz_plugins=(proteus proteus-natural nyx topaz-generative)
+
+# "<checkout> <path inside it> <link name in abner/plugins>". Production
+# plugins must be present; a missing one stops the install.
+production=(
+  "rife-metal-rs abner-plugins/rife-metal rife-metal"
+  "topaz-rs abner-plugins/proteus proteus"
+  "topaz-rs abner-plugins/proteus-natural proteus-natural"
+  "topaz-rs abner-plugins/nyx nyx"
+  "topaz-rs abner-plugins/topaz-generative topaz-generative"
+  "topaz-rs abner-plugins/superfocus superfocus"
+  "topaz-rs abner-plugins/adjust-lighting adjust-lighting"
+  "inpaint-video abner-plugins/inpaint-video inpaint-video"
+  "resolve-rs abner-plugins/standard-faster resolve-standard-faster"
+  "interpolate-resolve abner-plugins/vt-interpolate vt-interpolate"
+)
+# Research adapters in topaz-kit come and go with the research: one that is
+# missing is skipped with a warning. When one is promoted, move its line up.
+research=(
+  "topaz-kit probes/astra-abner-adapter astra-research"
+  "topaz-kit probes/minimax-remover-abner-adapter minimax-remover-research"
+  "topaz-kit probes/precise-abner-adapter precise26-research"
+  "topaz-kit probes/remove-v2-abner-adapter remove-v2-research"
+  "topaz-kit probes/spot-healing-abner-adapter spot-healing-research"
+  "topaz-kit probes/seedvr2-abner-adapter seedvr2-research"
+  "topaz-kit probes/wonder35-abner-adapter wonder35-research"
+)
+if [[ ${NO_RESEARCH:-0} == 1 ]]; then
+  research=()
+fi
+# Checkouts whose GitHub repository has another name.
+repo_url() {
+  case $1 in
+    interpolate-resolve) echo "https://github.com/monomadic/interpolate-resolve-private.git" ;;
+    *) echo "https://github.com/monomadic/$1.git" ;;
+  esac
+}
 
 checkout() {
   local name=$1 repo="$repo_home/$1" prefix
@@ -32,25 +68,29 @@ checkout() {
       return 1
     fi
   else
-    git clone -- "https://github.com/monomadic/$name.git" "$repo"
+    git clone -- "$(repo_url "$name")" "$repo"
   fi
 }
 
+# Link one plugin. A symlink that points elsewhere (or at nothing) is
+# replaced; a real directory or file is left alone.
 link_plugin() {
-  local provider=$1 plugin=$2
-  local source="$repo_home/$provider/abner-plugins/$plugin"
-  local destination="$plugins/$plugin"
+  local source=$1 name=$2
+  local destination="$plugins/$name"
   if [[ ! -f "$source/Cargo.toml" ]]; then
-    printf 'Missing %s/Cargo.toml. Update the %s checkout and retry.\n' "$source" "$provider" >&2
+    printf 'Missing %s/Cargo.toml.\n' "$source" >&2
     return 1
   fi
-  if ! git -C "$abner" check-ignore -q -- "plugins/$plugin"; then
+  if ! git -C "$abner" check-ignore -q -- "plugins/$name"; then
     printf 'Abner does not ignore %s. Update Abner and retry.\n' "$destination" >&2
     return 1
   fi
   if [[ -L "$destination" && "$destination" -ef "$source" ]]; then
     printf 'Already linked: %s\n' "$destination"
-  elif [[ -e "$destination" || -L "$destination" ]]; then
+  elif [[ -L "$destination" ]]; then
+    ln -sfh -- "$source" "$destination" || return
+    printf 'Relinked %s -> %s\n' "$destination" "$source"
+  elif [[ -e "$destination" ]]; then
     printf 'Existing entry at %s. Left it untouched.\n' "$destination" >&2
     return 1
   else
@@ -70,52 +110,93 @@ if [[ -L "$plugins" || -e "$plugins/.git" || -L "$plugins/.git" ]]; then
 fi
 _gsi_sync "$abner" >/dev/null
 mkdir -p -- "$plugins"
-checkout rife-metal-rs
-_gsi_sync "$repo_home/rife-metal-rs" >/dev/null
 
-checkout topaz-rs
-_gsi_sync "$repo_home/topaz-rs" >/dev/null
-checkout inpaint-video
-_gsi_sync "$repo_home/inpaint-video" >/dev/null
-
-failed=0
-link_plugin rife-metal-rs rife-metal || failed=1
-for plugin in "${topaz_plugins[@]}"; do
-  link_plugin topaz-rs "$plugin" || failed=1
+# Sync each provider once, in the order it first appears.
+providers=()
+for spec in "${production[@]}" ${research[@]+"${research[@]}"}; do
+  read -r repo _ _ <<< "$spec"
+  [[ " ${providers[*]-} " == *" $repo "* ]] || providers+=("$repo")
 done
-link_plugin inpaint-video inpaint-video || failed=1
+failed=0
+for repo in "${providers[@]}"; do
+  if checkout "$repo"; then
+    _gsi_sync "$repo_home/$repo" >/dev/null
+  else
+    failed=1
+  fi
+done
+
+linked=()
+for spec in "${production[@]}"; do
+  read -r repo path name <<< "$spec"
+  if link_plugin "$repo_home/$repo/$path" "$name"; then
+    linked+=("$name")
+  else
+    printf '  Update the %s checkout and retry.\n' "$repo" >&2
+    failed=1
+  fi
+done
+for spec in ${research[@]+"${research[@]}"}; do
+  read -r repo path name <<< "$spec"
+  if [[ -f "$repo_home/$repo/$path/Cargo.toml" ]] && link_plugin "$repo_home/$repo/$path" "$name"; then
+    linked+=("$name")
+  else
+    _gsi_warn "research plugin $name not linked ($repo/$path)"
+  fi
+done
 if (( failed )); then
   exit 1
 fi
 
-# The Abner commit alone cannot detect provider updates or a plain app install.
-# Track the source revisions and the exact executable installed by this script.
-build_state="${topaz_plugins[*]} inpaint-video rife-metal | "
-rebuild=0
-for repo in "$abner" "$repo_home/topaz-rs" "$repo_home/inpaint-video" "$repo_home/rife-metal-rs"; do
-  revision=$(git -C "$repo" rev-parse HEAD)
-  build_state+="$revision "
-  if _gsi_local_changes "$repo"; then
-    printf '  %s has local changes; building the working tree.\n' "${repo##*/}"
-    rebuild=1
+# A link whose target is gone would be skipped by the build without a word
+# (an adapter promoted or removed upstream). Remove those.
+for entry in "$plugins"/*; do
+  if [[ -L "$entry" && ! -e "$entry" ]]; then
+    rm -- "$entry"
+    printf 'Removed dangling link %s\n' "$entry"
   fi
 done
 
-manifests=("$plugins"/*/Cargo.toml)
-if (( ${#manifests[@]} != ${#topaz_plugins[@]} + 2 )); then
-  printf '  Additional local plugins are present; checking the build again.\n'
-  rebuild=1
-fi
+# Anything else in plugins/ (added by hand) is built too; name it once.
+for manifest in "$plugins"/*/Cargo.toml; do
+  [[ -f "$manifest" ]] || continue
+  name=${manifest%/Cargo.toml}; name=${name##*/}
+  [[ $name == defaults || " ${linked[*]} " == *" $name "* ]] ||
+    printf '  Also building local plugin: %s\n' "$name"
+done
 
-# A dirty or untracked plugin build must also be replaced once the tree is clean.
-if (( rebuild )); then
-  build_state="local $build_state"
-fi
+# What the installed app was built from: the plugins present, where each link
+# points, every checkout's revision, and the content of any local changes.
+# The same state twice means nothing to rebuild.
+tree_state() {
+  local repo=$1
+  git -C "$repo" rev-parse HEAD
+  if _gsi_local_changes "$repo"; then
+    git -C "$repo" diff HEAD
+    git -C "$repo" ls-files -oz --exclude-standard |
+      (cd "$repo" && xargs -0 stat -f '%N %z %m' 2>/dev/null) || true
+  fi
+}
+build_state=$(
+  for entry in "$plugins"/*; do
+    [[ -f "$entry/Cargo.toml" ]] && printf '%s -> %s\n' "${entry##*/}" "$(readlink "$entry" || echo .)"
+  done
+  for repo in "$abner" "${providers[@]/#/$repo_home/}"; do
+    printf '%s\n' "${repo##*/}"
+    tree_state "$repo"
+  done | shasum -a 256
+)
+build_state=$(printf '%s' "$build_state" | shasum -a 256 | cut -d' ' -f1)
+for repo in "$abner" "${providers[@]/#/$repo_home/}"; do
+  _gsi_local_changes "$repo" && printf '  %s has local changes; they are part of the build.\n' "${repo##*/}"
+done
+
+rebuild=0
 if [[ ${FORCE:-0} == 1 || ! -x "$launcher" || ! -x "$installed_binary" || ! -f "$stamp" ]]; then
   rebuild=1
-elif ! (( rebuild )); then
+else
   installed_hash=$(shasum -a 256 < "$installed_binary")
-  if [[ $(cat "$stamp") != "$build_state$installed_hash" ]]; then
+  if [[ $(cat "$stamp") != "$build_state $installed_hash" ]]; then
     rebuild=1
   fi
 fi
@@ -128,7 +209,7 @@ if (( rebuild )); then
   installed_hash=$(shasum -a 256 < "$installed_binary")
   mkdir -p -- "${stamp%/*}"
   stamp_tmp=$(mktemp "$stamp.XXXXXX")
-  printf '%s%s\n' "$build_state" "$installed_hash" > "$stamp_tmp"
+  printf '%s %s\n' "$build_state" "$installed_hash" > "$stamp_tmp"
   mv -f -- "$stamp_tmp" "$stamp"
   printf 'Installed Abner with plugins: %s (%s)\n' "$app" "$(_gsi_version "$abner")"
 else
