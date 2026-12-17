@@ -61,6 +61,8 @@ USAGE
 
 # Where each installer leaves its result, when that isn't ~/.local/bin/<name>.
 typeset -A artifact_for=(
+  trakjacker         "/Applications/trakjakk.app/Contents/MacOS/trakjak"
+  trax               "$HOME/Applications/Trax.app/Contents/MacOS/trax"
   bin                "$BIN_DIR/bin"
   cargo              "$HOME/.cargo/bin/cargo-recursive-clean"
   go-apps            "$HOME/go/bin/cgasm"
@@ -119,6 +121,8 @@ typeset -A about_for=(
   switchblade                "Fullscreen media browser"
   system-uptime-widget       "Menu bar uptime display"
   tagform                    "Media tag editor"
+  trax                       "Audio player and track analyzer"
+  trakjacker                 "DJ track browser and stem separator"
   topaz-select-preset        "Previews and encodes Topaz Video AI presets"
   vapoursynth-rife           "RIFE frame interpolation plugin for VapourSynth"
   volume-control-widget      "Menu bar audio output and mute control"

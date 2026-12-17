@@ -17,6 +17,9 @@
 #   git_source_install <name> <repo-url> <cargo|go> [binary-name]
 #   git_source_install <name> <repo-url> app <AppName>
 #
+#   git_source_install <name> <repo-url> bundle <installed-executable>
+# The bundle installer defines install_bundle <checkout> for its own build system.
+#
 # The `app` kind is for repos that ship packaging/build-app.sh: the install is
 # /Applications/<AppName>.app, built and copied there by that script, and
 # ~/.local/bin/<name> becomes a two-line shim into the bundle's launcher so the
@@ -124,6 +127,10 @@ _gsi_build() {
       command -v go >/dev/null 2>&1 || _gsi_die "go toolchain not found on PATH"
       ( cd "$src" && go build -ldflags='-s -w' -o "$dest" . )
       ;;
+    bundle)
+      install_bundle "$src"
+      [ -x "$dest" ] || _gsi_die "missing bundle executable: $dest"
+      ;;
     app)
       command -v cargo >/dev/null 2>&1 || _gsi_die "cargo not found on PATH"
       [ -x "$src/packaging/build-app.sh" ] || _gsi_die "$src/packaging/build-app.sh not found"
@@ -153,6 +160,9 @@ git_source_install() {
     [ -n "${4:-}" ] || _gsi_die "app installs need the bundle name: git_source_install $name <url> app <AppName>"
     dest="/Applications/$4.app"
     binname="$4.app"
+  elif [ "$kind" = bundle ]; then
+    dest="${4:?bundle installs need the installed executable path}"
+    binname="${dest##*/}"
   fi
 
   mkdir -p "$SRC_PATH" "$INSTALL_DIR"
