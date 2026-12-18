@@ -59,6 +59,9 @@ or changing mappings. Deploy does not install or upgrade applications.
   composed Abner.app in `/Applications` and refreshes the `abner` CLI shim.
   It clones missing Abner, topaz-rs, and inpaint-video checkouts, fast-forwards
   existing checkouts when safe, and links the providers under `abner/plugins/`.
+  If topaz-rs or topaz-kit links to an unmounted drive under /Volumes, the
+  installer skips that provider and keeps its links. Run again after reconnecting
+  to include its plugins.
   It backs up an old nested plugin checkout and prints the backup path.
   The repository home defaults to `$SRC_PATH` or `~/src`. Re-run to pick up
   changes, or set `FORCE=1` to rebuild and reinstall.
