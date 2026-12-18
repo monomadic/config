@@ -1,8 +1,9 @@
-# Switchblade config — migrated to the per-table layout on 2026-10-17.
-# Only values that differ from the defaults are written; the full
-# reference is `switchblade --init-full`. Hot-reloads, except [startup].
-
-theme = "default"
+# Switchblade config — migrated to the per-table layout on 2026-10-17,
+# consolidated into this ONE file on 2026-12-18 (keys.toml and
+# themes/default.toml folded in as [keys] and [theme]; the originals are in
+# backup-2026-12-18/). Only values that differ from the defaults are
+# written; the full reference is `switchblade --init-full`. Hot-reloads,
+# except [startup].
 
 [grid]
 tile_width = 100.0
@@ -20,9 +21,6 @@ pinch_sensitivity = 0.5
 [live]
 delay_ms = 50.0
 hover_delay_ms = 50.0
-
-[seek]
-min_s = 0.0
 
 [library]
 libraries = [
@@ -57,4 +55,187 @@ curve = 2.5
 # there too):
 # chapter_snap, tile_badge, tile_badge_size, tile_badge_inset_x, tile_badge_inset_y, tile_badge_min_w, tile_badge_fill, tile_badge_gap, tile_badge_text, tile_badge_layout, tile_badge_rise, tile_badge_stagger, tile_badge_mark_radius, tile_badge_mark_pad_x, tile_badge_mark_pad_y, tile_badge_star_radius, tile_badge_star_pad_x, tile_badge_star_pad_y, tile_badge_time_radius, tile_badge_time_pad_x, tile_badge_time_pad_y, tile_badge_mark_border, tile_badge_mark_inset, filter_veil_steps, marked_dim
 
+# ══ [keys] — key bindings (was keys.toml) ═══════════════════════════════
+[keys]
+# "cmd+enter" = "triple_play"  # (off: cmd+enter is "reveal" below; a key may appear once) three clips at once — `3` here is a library switch below
+tab = "cinema"  # selected clip fills the window on black; Esc or Tab exits
+R = "reload"  # re-read the selected clip: fresh stat, cache lookup, metadata
+g = "jump_first"  # first clip: top of the grid, left end of the strip
+G = "jump_last"  # last clip: the bottom / the right end
+P = "toggle_focus_pause"  # pause-when-unfocused on/off (moved off `p`)
+x = "jump_random"  # random clip with a cached thumbnail
+"." = "next"  # same as n / p, for mpv-shaped fingers
+"," = "prev"
+h = "move_left"  # context-sensitive: selection back, or previous chapter in cinema mode
+H = "jump_leftmost"
+j = "move_down"  # selection down one row
+k = "move_up"  # selection up one row
+l = "move_right"  # context-sensitive: selection forward, or next chapter in cinema mode
+L = "jump_rightmost"
+"#" = "tag_popup"  # hashtags popup ("tags"/"hashtags" also work)
+"/" = "search"  # search bar
+"?" = "help_panel"  # keybindings help
+space = "quickview"  # internal preview; Esc or Space closes, arrows browse
+enter = "cinema"
+t = "timer"  # auto advance
+a = "exec 'open -a Abner {path}'"
+z = "cycle_fill_mode"
+"cmd+c" = "copy_path"
+"cmd+u" = "open_parent"  # re-ingest from the selected clip's parent dir
+F = "fullscreen"
+J = "jump_random"  # select a random clip ("jump_to_random" also works)
+c = "chapter_mode"
+f = "fast_fullscreen"
+n = "next"
+o = "library_picker"
+"cmd+o" = "exec mpv-send play {path}"
+p = "prev"
+"cmd+r" = "reload_library"
+"cmd+enter" = "reveal"
+r = "reveal"
+s = "shuffle_library"  # shuffle the whole grid in place ("shuffle" also works)
+e = "exec '/Users/nom/.local/bin/kitty-launch --os-window --hold-on-fail --interactive --cwd {dir} -- tagform {path}'"
+# t = "exec '/Users/nom/.local/bin/kitty-launch --float --hold-on-fail --interactive --cwd {dir} -- ffmpeg-lossless-cut {path}'"
+u = "exec 'open {url}'"
+y = "exec '/Users/nom/.local/bin/kitty-launch --os-window --hold-on-fail --interactive --cwd {dir} -- yazi {path}'"
+"[" = "skip_back"  # jump by skip_fraction; wraps at the ends
+"]" = "skip_forward"
+"cmd+n" = "new_library"
 
+1 = "multi_view 1"
+2 = "multi_view 2"
+3 = "multi_view 3"
+4 = "multi_view 4"
+5 = "multi_view 5"
+6 = "multi_view 6"
+7 = "multi_view 7"
+8 = "multi_view 8"
+9 = "multi_view 9"
+
+# Gamepad buttons are keys too (a pad just works — pair it and go). The
+# names follow the controller-agnostic layout: pad_south (A / ✕),
+# pad_east (B / ○), pad_west, pad_north, pad_l1/pad_r1 (bumpers),
+# pad_l3/pad_r3 (stick clicks), pad_start, pad_select, and
+# pad_up/down/left/right (the d-pad; the left stick rides the same
+# names). The right stick pans and the triggers zoom — those are analog,
+# not bindable. Shipped defaults, shown for reference:
+pad_south = "quickview"  # A: open the clip
+pad_east = "back"  # B: peel one layer (Esc's cascade, bindable)
+pad_north = "cinema"
+pad_west = "chapter_mode"
+pad_l1 = "skip_back"
+pad_r1 = "skip_forward"
+pad_start = "timer"  # lean-back slideshow
+pad_select = "fullscreen"
+pad_l3 = "shuffle_library"
+pad_r3 = "jump_random"
+
+# Per-view groups (2026-09-11): [keys] above is GLOBAL; a group here applies
+# only while that view is up and wins over the global entry for the same
+# key — [keys.grid], [keys.quickview], [keys.cinema] ,
+# [keys.triple]. `"none"` in a group switches a global key OFF there.
+# Cinema's group ships built in; spelled out so the pause keys are visible
+# next to the global space / pad_south = "quickview" entries they shadow.
+[keys.cinema]
+space = "toggle_pause"  # parks the stream; seeks, another clip or leaving resume it
+pad_south = "toggle_pause"
+# tab = "none"  # example: stop Tab from dropping out of cinema
+"cmd+enter" = "reveal"  # the built-in here is zoom_in (grow the stage)
+
+[keys.quickview]
+"cmd+enter" = "reveal"  # same in the strip view
+
+# ══ [theme] — the look (was themes/default.toml) ════════════════════════
+# Written inline, this table IS the theme: no themes/*.toml is read.
+[theme]
+# Visual overrides commented out on 2026-11-17 to inherit design-system defaults.
+# Timing and hover/selection behavior remain active.
+
+# My theme — only what differs from the shipped themes/default.toml;
+# everything else keeps the built-in value. Reduced on 2026-10-17 (the
+# dead `[help] veil/blur` and `[libs]` geometry keys were dropped: the
+# app no longer reads them). Hot-reloads.
+
+# match = [0.9, 0.85, 0.05, 1.0]
+# match_glow = 0.25
+# match_ink = 1.0
+filter_pill_height = 20.0
+
+# [theme.backdrop.strip]
+# blur = 0.0
+
+# [theme.badge]
+# size = 14.0
+# background = [0.0, 0.0, 0.0, 0.5]
+
+# [theme.help]
+# radius = 24.0
+
+# [theme.libs]
+# backdrop = [0.0, 0.0, 0.0, 0.9]
+
+[theme.quickview]
+fade_ms = 0.0
+title_size = 22.0
+padding.x = 0.015
+
+[theme.chapter_bar]
+peek_s = 0.15
+
+# [theme.quickview.padding]
+# x = 0.03
+
+# [theme.rating]
+# hover = [1.0, 0.831, 0.373, 0.55]
+
+# [theme.search.row]
+# actors_size = 10.0
+
+[theme.seekbar]
+background = [0.0, 0.0, 0.0, 0.45]     # the dark backing hugging the track, and how far it extends
+background_pad = 0.5
+#height = 10.0
+ghost = [1.0, 1.0, 1.0, 0.1]
+bottom_pad = 25
+details_size = 2.0
+
+[theme.seekbar.knob]
+scale = 1.2
+swell = 1.3
+# background = [0.0, 0.0, 0.0, 0.0]
+background_pad = 0.1
+
+# [theme.sort]
+# padding = 20
+
+# [theme.sort.border]
+# color = [1.0, 0.0, 0.0, 0.052]
+
+#[theme.strip]
+# height = 96.0
+# gap = 4.0
+
+[theme.strip.focused]
+scale = 1.1
+
+[theme.strip.selected]
+scale = 1.1
+# border.width = 2
+
+[theme.tile.selected]
+scale = 1.0
+zoom_boost = 0.0
+
+# [theme.tile.focused.border]
+# width = 1.0
+# color = [1.0, 1.0, 1.0]
+
+[theme.strip.focused.border]
+width = 1.0
+color = [1.0, 1.0, 1.0]
+
+[theme.stage]
+radius = 20.0
+
+# [theme.window]
+# background = [0.0, 0.0, 0.0, 0.6]
