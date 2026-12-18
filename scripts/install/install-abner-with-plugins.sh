@@ -177,7 +177,9 @@ tree_state() {
       (cd "$repo" && xargs -0 stat -f '%N %z %m' 2>/dev/null) || true
   fi
 }
+dylib_names=${ABNER_DYLIBS-rife-metal}
 build_state=$(
+  printf 'dylibs: %s\n' "$dylib_names"
   for entry in "$plugins"/*; do
     [[ -f "$entry/Cargo.toml" ]] && printf '%s -> %s\n' "${entry##*/}" "$(readlink "$entry" || echo .)"
   done
