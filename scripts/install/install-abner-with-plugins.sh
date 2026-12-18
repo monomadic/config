@@ -205,7 +205,7 @@ if (( rebuild )); then
   command -v cargo >/dev/null 2>&1 || _gsi_die "cargo not found on PATH"
   [[ -x "$abner/packaging/build-app.sh" ]] || _gsi_die "$abner/packaging/build-app.sh not found"
   printf 'Building Abner with plugins from %s...\n' "$abner"
-  ABNER_PLUGINS="$plugins" "$abner/packaging/build-app.sh" --with-plugins --install
+  ABNER_PLUGINS="$plugins" ABNER_DYLIBS="$dylib_names" "$abner/packaging/build-app.sh" --with-plugins --install
   installed_hash=$(shasum -a 256 < "$installed_binary")
   mkdir -p -- "${stamp%/*}"
   stamp_tmp=$(mktemp "$stamp.XXXXXX")
