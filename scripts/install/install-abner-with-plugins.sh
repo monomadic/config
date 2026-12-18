@@ -111,10 +111,29 @@ fi
 _gsi_sync "$abner" >/dev/null
 mkdir -p -- "$plugins"
 
+# Only skip an absent volume. A missing checkout on a mounted disk
+# should still report an error. Keep the links for the next connected run.
+offline=()
+for repo in topaz-rs topaz-kit; do
+  [[ -L "$repo_home/$repo" ]] || continue
+  target=$(readlink "$repo_home/$repo")
+  [[ $target == /Volumes/*/* ]] || continue
+  volume=${target#/Volumes/}
+  volume=/Volumes/${volume%%/*}
+  if [[ ! -d "$volume" ]]; then
+    _gsi_warn "Skipping $repo plugins because $volume is not mounted"
+    offline+=("$repo")
+  fi
+done
+is_offline() {
+  [[ " ${offline[*]-} " == *" $1 "* ]]
+}
+
 # Sync each provider once, in the order it first appears.
 providers=()
 for spec in "${production[@]}" ${research[@]+"${research[@]}"}; do
   read -r repo _ _ <<< "$spec"
+  is_offline "$repo" && continue
   [[ " ${providers[*]-} " == *" $repo "* ]] || providers+=("$repo")
 done
 failed=0
@@ -129,6 +148,7 @@ done
 linked=()
 for spec in "${production[@]}"; do
   read -r repo path name <<< "$spec"
+  is_offline "$repo" && continue
   if link_plugin "$repo_home/$repo/$path" "$name"; then
     linked+=("$name")
   else
@@ -138,6 +158,7 @@ for spec in "${production[@]}"; do
 done
 for spec in ${research[@]+"${research[@]}"}; do
   read -r repo path name <<< "$spec"
+  is_offline "$repo" && continue
   if [[ -f "$repo_home/$repo/$path/Cargo.toml" ]] && link_plugin "$repo_home/$repo/$path" "$name"; then
     linked+=("$name")
   else
@@ -152,6 +173,10 @@ fi
 # (an adapter promoted or removed upstream). Remove those.
 for entry in "$plugins"/*; do
   if [[ -L "$entry" && ! -e "$entry" ]]; then
+    target=$(readlink "$entry")
+    for repo in ${offline[@]+"${offline[@]}"}; do
+      [[ $target == */"$repo"/* ]] && continue 2
+    done
     rm -- "$entry"
     printf 'Removed dangling link %s\n' "$entry"
   fi
