@@ -117,6 +117,7 @@ link_file config/yt-dlp/plugins/faphouse/yt_dlp_plugins/extractor/porntrex.py "$
 link_file config/yt-dlp/plugins/faphouse/yt_dlp_plugins/extractor/xhamster.py "$HOME/.config/yt-dlp/plugins/faphouse/yt_dlp_plugins/extractor/xhamster.py"
 link_file config/yt-dlp/plugins/faphouse/yt_dlp_plugins/extractor/xvideos_red.py "$HOME/.config/yt-dlp/plugins/faphouse/yt_dlp_plugins/extractor/xvideos_red.py"
 link_file config/yt-dlp/plugins/faphouse/yt_dlp_plugins/postprocessor/titlecase.py "$HOME/.config/yt-dlp/plugins/faphouse/yt_dlp_plugins/postprocessor/titlecase.py"
+link_file config/yt-dlp/plugins/instagram/yt_dlp_plugins/extractor/instagram_images.py "$HOME/.config/yt-dlp/plugins/instagram/yt_dlp_plugins/extractor/instagram_images.py"
 link_file config/yt-dlp/plugins/threads/yt_dlp_plugins/extractor/threads.py "$HOME/.config/yt-dlp/plugins/threads/yt_dlp_plugins/extractor/threads.py"
 
 # --- Jobs ---------------------------------------------------------------------
