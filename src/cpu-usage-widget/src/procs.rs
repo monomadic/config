@@ -13,6 +13,10 @@
 //! user's processes only. Rolling the unreadable remainder into a row of its
 //! own was tried and dropped: it was the top entry nearly always, which told
 //! the user nothing they could act on.
+//!
+//! GPU time per process comes from somewhere else entirely — see
+//! [`crate::gpu`] — and borrows only [`path`] and [`name`] from here, which do
+//! work for other users' processes.
 
 use std::collections::HashMap;
 use std::ffi::{CStr, c_char, c_int, c_void};
@@ -70,6 +74,7 @@ unsafe extern "C" {
     fn proc_pidpath(pid: c_int, buffer: *mut c_void, buffersize: u32) -> c_int;
     fn proc_name(pid: c_int, buffer: *mut c_void, buffersize: u32) -> c_int;
     fn mach_timebase_info(info: *mut MachTimebaseInfo) -> c_int;
+    fn kill(pid: c_int, signal: c_int) -> c_int;
 }
 
 /// One row of the dropdown's process list.
@@ -135,7 +140,7 @@ fn read_cpu_times() -> HashMap<i32, u64> {
 }
 
 /// The executable's full path, when the process is ours to inspect.
-fn path(pid: i32) -> Option<String> {
+pub fn path(pid: i32) -> Option<String> {
     let mut buffer = [0 as c_char; PROC_PIDPATHINFO_MAXSIZE];
     // SAFETY: the buffer is valid for the size passed; libproc NUL-terminates.
     let length = unsafe { proc_pidpath(pid, buffer.as_mut_ptr().cast(), buffer.len() as u32) };
@@ -146,9 +151,16 @@ fn path(pid: i32) -> Option<String> {
     (!path.is_empty()).then(|| path.to_string())
 }
 
+/// Whether this user may signal the process — false for root's, such as
+/// `WindowServer`, which the GPU list can name and the CPU list cannot.
+pub fn is_ours(pid: i32) -> bool {
+    // SAFETY: signal 0 delivers nothing; it only runs the permission check.
+    unsafe { kill(pid, 0) == 0 }
+}
+
 /// The executable's file name — `proc_name` truncates, and the path is what
 /// `top` shows too. Falls back to the short name, then to the pid.
-fn name(pid: i32, path: Option<&str>) -> String {
+pub fn name(pid: i32, path: Option<&str>) -> String {
     if let Some(base) = path.and_then(|p| p.rsplit('/').next())
         && !base.is_empty()
     {

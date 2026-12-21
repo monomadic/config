@@ -15,11 +15,29 @@ meter itself costs microseconds a tick. Utilization is a rate rather than a
 reading, so the first tick after launch reports zero: that is the baseline being
 primed.
 
-**GPU** — `Device Utilization %` from the `PerformanceStatistics` dictionary on
-the `IOAccelerator` IOKit service, which is the same number Activity Monitor's
-GPU History graph plots. It needs no elevated privileges, unlike `powermetrics`.
-On a machine with more than one accelerator the busiest one wins. Already a
-rate, so a single read is a complete answer.
+**GPU** — the headline is *load*, not busy time. `Device Utilization %`, the
+number Activity Monitor's GPU History plots, is the share of time the GPU was
+doing anything at whatever clock it happened to be running: a GPU parked in
+its lowest performance state reads 90% while drawing half a watt. So the time
+spent in each performance state is weighted by that state's clock, as a share
+of the top one — 90% busy at 338 MHz on a 1578 MHz part is 19%. Three sources,
+none needing root, all undocumented:
+
+- `libIOReport` (the private library `powermetrics` sits on): the `GPUPH`
+  channel is residency per performance state, `GPU Energy` is cumulative
+  joules. Both are differenced between ticks, which gives busy time, average
+  clock and watts.
+- `voltage-states9` on the power manager's device tree node: the frequency of
+  each of those states.
+- The accelerator's user-client entries in the IO registry: one per process
+  with a GPU context, carrying its pid and accumulated GPU time.
+
+Each degrades on its own. Without the residency channel, or with a frequency
+table that does not line up with the states, load falls back to `Device
+Utilization %`; without the energy channel there are no watts; without the
+client entries the GPU process list is empty. These are rates, so the GPU is
+sampled every tick whether or not it is showing, and the first tick after
+launch has no reading. A tick costs a few milliseconds.
 
 **Top processes** — the dropdown names the three of your processes that used
 the most CPU over the last interval. Each tick reads every process's cumulative
@@ -31,20 +49,30 @@ which is how they see `kernel_task`, `WindowServer` and `coreaudiod` — so thos
 never appear here. Rolling what they use into a row of its own was tried and
 dropped: it topped the list nearly always and said nothing you could act on.
 
+The list can show the GPU instead. Each process's GPU time over the interval
+is scaled by the same clock factor as the headline, so the rows add up to it;
+the driver does not say which process ran at which clock, so all of them get
+the interval's average. Unlike the CPU list this one covers every user's
+processes, so `WindowServer` appears in it.
+
 ## The dropdown
 
 The top of the menu is a dashboard drawn by two custom views (`dashboard.rs`),
 designed in Figma first: the Mac's name, a **CPU** badge over its load as a big
 number, one pill per core (red when a core is at 80% or more), and, when the
-GPU is shown, a **GPU** badge and number on the right over three pills for
-device, renderer and tiler. Below a rule, **Top processes** lists each process
+GPU is shown, a **GPU** badge and its load on the right over three pills —
+load (red at 80% or more), then in grey the two factors behind it, busy time
+and clock — and a caption with the power and clock, `0.5W @ 338MHz`. Below a
+rule, **Top processes** has a small **CPU / GPU** switch in its heading (the
+choice is remembered) and lists each process
 with its app icon (from the `.app` bundle around its executable, via
 `NSWorkspace`), a meter and its share in Activity Monitor's convention — 100%
 is one core, the meter stops there, and the number keeps counting; a process
 holding a whole core or more gets the hot colour. Hovering a row swaps its
 meter for two buttons: **Quit** asks the app to quit (its own quit for an
 app, `SIGTERM` for anything else) and **Kill** forces it (`SIGKILL`, or
-AppKit's force-terminate for an app). Under that, **Style** and
+AppKit's force-terminate for an app). Rows for processes you could not signal
+— root's, in the GPU list — have no buttons. Under that, **Style** and
 **Show** are native submenus whose rows also show the current choice, then
 **Open Activity Monitor** and **Quit**.
 
@@ -74,9 +102,8 @@ Per-core Bars is the exception. There is no per-GPU-core load to draw: the
 driver publishes the core count as static configuration (`num_cores` in
 `GPUConfigurationVariable`), but every utilization figure it reports is
 whole-device, and `powermetrics` has no per-core breakdown either. So the GPU
-contributes its three figures as three columns after a wider gap — device,
-then renderer and tiler, which is what tells a shading-bound load from a
-geometry-bound one. Those two also appear in the dropdown.
+contributes three columns after a wider gap — load, then busy time and clock,
+the same three as the dropdown's pills. Every other style shows load.
 
 If the machine reports no accelerator, the GPU meter simply drops out and the
 CPU keeps the item to itself; the dropdown says so.

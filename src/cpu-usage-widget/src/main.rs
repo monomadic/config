@@ -35,7 +35,7 @@ use objc2_foundation::{
 };
 
 use bar::Gauge;
-use dashboard::{DashboardView, Part, Snapshot};
+use dashboard::{DashboardView, Part, Snapshot, Table};
 
 pub const UPDATE_INTERVAL_SECONDS: f64 = 2.0;
 
@@ -83,7 +83,8 @@ impl LayoutStyle {
 }
 
 /// Which meters share the status item. The GPU has no per-core breakdown, so
-/// in the per-core layout it contributes its three utilization figures instead.
+/// in the per-core layout it contributes its load and the two factors behind
+/// it instead.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Sources {
     Cpu,
@@ -127,6 +128,8 @@ impl Sources {
 struct Settings {
     style: LayoutStyle,
     sources: Sources,
+    /// Which list Top processes shows; switched from the dropdown itself.
+    table: Table,
 }
 
 impl Default for Settings {
@@ -134,6 +137,7 @@ impl Default for Settings {
         Settings {
             style: LayoutStyle::PerCore,
             sources: Sources::Cpu,
+            table: Table::Cpu,
         }
     }
 }
@@ -166,6 +170,11 @@ impl Settings {
                         settings.sources = sources;
                     }
                 }
+                "processes" => {
+                    if let Some(table) = Table::from_key(value.trim()) {
+                        settings.table = table;
+                    }
+                }
                 _ => {}
             }
         }
@@ -178,9 +187,10 @@ impl Settings {
             let _ = fs::create_dir_all(dir);
         }
         let body = format!(
-            "style={}\nsources={}\n",
+            "style={}\nsources={}\nprocesses={}\n",
             self.style.key(),
-            self.sources.key()
+            self.sources.key(),
+            self.table.key()
         );
         if let Err(err) = fs::write(&path, body) {
             eprintln!("error saving settings: {err}");
@@ -196,6 +206,9 @@ struct Reading {
     gpu: Option<gpu::Gpu>,
     /// The busiest processes over the last interval, busiest first.
     processes: Vec<procs::Process>,
+    /// The same for the GPU. `share` here is a share of the GPU, weighted by
+    /// its clock, rather than cores.
+    gpu_processes: Vec<procs::Process>,
 }
 
 impl Reading {
@@ -223,12 +236,13 @@ fn gauges(reading: &Reading, sources: Sources) -> Vec<Gauge> {
         && let Some(gpu) = reading.gpu
     {
         // The driver publishes no per-core GPU load — `num_cores` is static
-        // configuration, and utilization only ever comes whole-device. These
-        // three are every utilization figure there is, headline first.
+        // configuration, and utilization only ever comes whole-device. So the
+        // columns are the headline and its two factors: clock-weighted load,
+        // then how busy the GPU was and how fast it was clocked.
         gauges.push(Gauge {
             label: "G",
-            columns: vec![gpu.device, gpu.renderer, gpu.tiler],
-            value: gpu.device,
+            columns: vec![gpu.load, gpu.busy, gpu.clock.unwrap_or(0.0)],
+            value: gpu.load,
         });
     }
     if gauges.is_empty() {
@@ -246,6 +260,7 @@ struct Ui {
     settings: Settings,
     sampler: cpu::Sampler,
     processes: procs::Sampler,
+    gpu: gpu::Sampler,
     reading: Reading,
     /// Looked up once; it does not change while the widget runs.
     machine: String,
@@ -303,8 +318,18 @@ define_class!(
         // Once the menu is gone, the ticks stop redrawing into it.
         #[unsafe(method(menuDidClose:))]
         fn menu_did_close(&self, _menu: &NSMenu) {
-            if let Some(ui) = self.ivars().borrow_mut().as_mut() {
+            let changed = {
+                let mut ivars = self.ivars().borrow_mut();
+                let Some(ui) = ivars.as_mut() else { return };
                 ui.dashboard = None;
+                // The CPU/GPU switch lives in the dashboard; keep its choice.
+                let table = dashboard::table();
+                let changed = ui.settings.table != table;
+                ui.settings.table = table;
+                changed.then_some(ui.settings)
+            };
+            if let Some(settings) = changed {
+                settings.save();
             }
         }
     }
@@ -322,11 +347,14 @@ impl Widget {
         menu.setDelegate(Some(ProtocolObject::from_ref(&*this)));
         status_item.setMenu(Some(&menu));
 
+        let settings = Settings::load();
+        dashboard::set_table(settings.table);
         *this.ivars().borrow_mut() = Some(Ui {
             status_item,
-            settings: Settings::load(),
+            settings,
             sampler: cpu::Sampler::default(),
             processes: procs::Sampler::default(),
+            gpu: gpu::Sampler::default(),
             reading: Reading::default(),
             machine: dashboard::machine_name(),
             dashboard: None,
@@ -339,9 +367,6 @@ impl Widget {
             let mut ivars = self.ivars().borrow_mut();
             let Some(ui) = ivars.as_mut() else { return };
             change(&mut ui.settings);
-            // A GPU meter switched on from the menu should appear straight
-            // away rather than on the next tick.
-            ui.reading.gpu = ui.settings.sources.shows_gpu().then(gpu::read).flatten();
             ui.settings
         };
         settings.save();
@@ -359,10 +384,24 @@ impl Widget {
                 Err(err) => eprintln!("error reading cpu usage: {err}"),
             }
             ui.reading.processes = ui.processes.sample();
-            // Only walk the IO registry when something is actually showing
-            // the GPU: the status item, or the open dashboard.
-            let wants_gpu = ui.settings.sources.shows_gpu() || ui.dashboard.is_some();
-            ui.reading.gpu = wants_gpu.then(gpu::read).flatten();
+            // Sampled every tick whether or not anything is showing it: the
+            // GPU's figures are rates between two samples, so a reading taken
+            // only when the menu opens would have no interval to speak for.
+            let gpu = ui.gpu.sample();
+            ui.reading.gpu = gpu.gpu;
+            ui.reading.gpu_processes = gpu
+                .clients
+                .iter()
+                .map(|client| {
+                    let path = procs::path(client.pid);
+                    procs::Process {
+                        pid: client.pid,
+                        name: procs::name(client.pid, path.as_deref()),
+                        path,
+                        share: client.share,
+                    }
+                })
+                .collect();
 
             // The menu does not rebuild while it is open, so an open
             // dashboard is redrawn from each new reading instead.
@@ -426,14 +465,8 @@ impl Widget {
         menu.removeAllItems();
 
         let (settings, header, processes) = {
-            let mut ivars = self.ivars().borrow_mut();
-            let Some(ui) = ivars.as_mut() else { return };
-            // The dashboard shows the GPU whenever the machine reports one,
-            // whatever the status item is set to show; so make sure there is
-            // a reading for it to draw.
-            if ui.reading.gpu.is_none() {
-                ui.reading.gpu = gpu::read();
-            }
+            let ivars = self.ivars().borrow();
+            let Some(ui) = ivars.as_ref() else { return };
             let (header, processes) = snapshots(ui);
             (ui.settings, header, processes)
         };
@@ -545,6 +578,19 @@ fn snapshots(ui: &Ui) -> (Snapshot, Snapshot) {
         gpu: reading.gpu,
         wants_gpu,
         rows: Vec::new(),
+        gpu_rows: Vec::new(),
+    };
+    let rows = |processes: &[procs::Process]| -> Vec<dashboard::Row> {
+        processes
+            .iter()
+            .map(|p| dashboard::Row {
+                pid: p.pid,
+                name: p.name.clone(),
+                share: p.share,
+                icon: p.path.as_deref().and_then(dashboard::icon_for),
+                ours: procs::is_ours(p.pid),
+            })
+            .collect()
     };
     let processes = Snapshot {
         machine: String::new(),
@@ -552,16 +598,8 @@ fn snapshots(ui: &Ui) -> (Snapshot, Snapshot) {
         cpu: 0.0,
         gpu: None,
         wants_gpu,
-        rows: reading
-            .processes
-            .iter()
-            .map(|p| dashboard::Row {
-                pid: p.pid,
-                name: p.name.clone(),
-                share: p.share,
-                icon: p.path.as_deref().and_then(dashboard::icon_for),
-            })
-            .collect(),
+        rows: rows(&reading.processes),
+        gpu_rows: rows(&reading.gpu_processes),
     };
     (header, processes)
 }
@@ -623,7 +661,14 @@ fn tooltip(reading: &Reading) -> String {
         reading.cores.len()
     );
     if let Some(gpu) = reading.gpu {
-        text += &format!("\nGPU {}", bar::percent(gpu.device));
+        text += &format!(
+            "\nGPU {} load, {} busy",
+            bar::percent(gpu.load),
+            bar::percent(gpu.busy)
+        );
+        if let Some(watts) = gpu.watts {
+            text += &format!(", {watts:.1} W");
+        }
     }
     text
 }

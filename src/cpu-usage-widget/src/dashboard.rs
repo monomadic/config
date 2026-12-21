@@ -2,18 +2,18 @@
 //!
 //! Two custom `NSView`s, each in its own `NSMenuItem`: a header with the CPU
 //! and GPU readings as big numbers over a strip of pills, and a table of the
-//! busiest processes with their app icons. Views rather than attributed
-//! titles because these are layouts, not lines — columns of numbers, pills
-//! under them, a table — and none of it is interactive, so the native
-//! highlight a custom view forgoes is not missed. Each is drawn in one pass
-//! from a snapshot of the reading taken when the menu opens.
+//! busiest processes with their app icons, switchable between CPU and GPU.
+//! Views rather than attributed titles because these are layouts, not lines —
+//! columns of numbers, pills under them, a table — so the native highlight a
+//! custom view forgoes is not missed. Each is drawn in one pass from a
+//! snapshot of the latest reading.
 //!
 //! No point sizes are hardcoded: every size is a ratio of the menu font's
 //! point size, so the blocks follow the system text size like the status item
 //! does. Colours are the system's semantic and accent colours, which resolve
 //! at draw time, so the blocks follow light and dark appearance too.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::c_char;
 
 use objc2::rc::Retained;
@@ -38,13 +38,64 @@ use crate::gpu::Gpu;
 const HOT_CORE: f64 = 0.8;
 /// Processes at or above a whole core are drawn hot.
 const HOT_PROCESS: f64 = 1.0;
+/// The GPU, and a process on it, is hot at this much clock-weighted load.
+/// Busy time alone never is: a GPU can be busy all day at its lowest clock.
+const HOT_GPU: f64 = 0.8;
+
+/// Which list Top processes shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Table {
+    Cpu,
+    Gpu,
+}
+
+impl Table {
+    pub fn key(self) -> &'static str {
+        match self {
+            Table::Cpu => "cpu",
+            Table::Gpu => "gpu",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        [Table::Cpu, Table::Gpu]
+            .into_iter()
+            .find(|t| t.key() == key)
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Table::Cpu => "CPU",
+            Table::Gpu => "GPU",
+        }
+    }
+}
+
+thread_local! {
+    /// The switch's position. Here rather than in a view because the views
+    /// are rebuilt each time the menu opens and the choice should outlast
+    /// them; `main` seeds it from the settings and saves it back.
+    static TABLE: Cell<Table> = const { Cell::new(Table::Cpu) };
+}
+
+pub fn table() -> Table {
+    TABLE.get()
+}
+
+pub fn set_table(table: Table) {
+    TABLE.set(table);
+}
 
 /// One line of the process table.
 pub struct Row {
     pub pid: i32,
     pub name: String,
+    /// Cores for a CPU row, share of the GPU for a GPU row.
     pub share: f64,
     pub icon: Option<Retained<NSImage>>,
+    /// Whether Quit and Kill could do anything: the GPU list names root's
+    /// processes too, and those rows get no buttons.
+    pub ours: bool,
 }
 
 /// Everything the blocks draw, captured when the menu opens.
@@ -58,6 +109,22 @@ pub struct Snapshot {
     /// have and the machine will not answer.
     pub wants_gpu: bool,
     pub rows: Vec<Row>,
+    pub gpu_rows: Vec<Row>,
+}
+
+impl Snapshot {
+    /// The list the switch has selected. Without a GPU there is no switch
+    /// and it is always the CPU's.
+    fn table(&self) -> Table {
+        if self.wants_gpu { table() } else { Table::Cpu }
+    }
+
+    fn shown_rows(&self) -> &[Row] {
+        match self.table() {
+            Table::Cpu => &self.rows,
+            Table::Gpu => &self.gpu_rows,
+        }
+    }
 }
 
 /// Which of the two blocks a view draws.
@@ -169,14 +236,32 @@ define_class!(
         fn mouse_up(&self, event: &NSEvent) {
             let point = self.point_of(event);
             let m = Metrics::new(self.bounds().size.width);
+            if self.ivars().borrow().part != Part::Processes {
+                return;
+            }
+            let switched = self.ivars().borrow().snapshot.wants_gpu
+                && switch(&m)
+                    .into_iter()
+                    .find(|(_, hit, _)| contains(hit, point))
+                    .is_some_and(|(_, _, to)| {
+                        let changed = table() != to;
+                        set_table(to);
+                        changed
+                    });
+            if switched {
+                self.ivars().borrow_mut().hovered = None;
+                self.setNeedsDisplay(true);
+                return;
+            }
             let hit = {
                 let ivars = self.ivars().borrow();
                 row_at(&m, &ivars.snapshot, point).and_then(|index| {
+                    let row = &ivars.snapshot.shown_rows()[index];
                     let top = m.rows_top() + index as f64 * m.row_height();
                     buttons(&m, top)
                         .into_iter()
-                        .find(|(rect, _)| contains(rect, point))
-                        .map(|(_, action)| (ivars.snapshot.rows[index].pid, action))
+                        .find(|(rect, _)| row.ours && contains(rect, point))
+                        .map(|(_, action)| (row.pid, action))
                 })
             };
             if let Some((pid, action)) = hit {
@@ -239,7 +324,26 @@ fn row_at(m: &Metrics, snapshot: &Snapshot, point: NSPoint) -> Option<usize> {
         return None;
     }
     let index = ((point.y - m.rows_top()) / m.row_height()) as usize;
-    (index < snapshot.rows.len()).then_some(index)
+    (index < snapshot.shown_rows().len()).then_some(index)
+}
+
+/// The CPU / GPU switch at the right of the section heading: for each label,
+/// where its text starts, the area that takes its click, and what it selects.
+fn switch(m: &Metrics) -> [(f64, NSRect, Table); 2] {
+    let font = system(m.em * 0.85, unsafe { NSFontWeightSemibold });
+    let attrs = attrs(&font, &NSColor::labelColor(), 0.06 * font.pointSize());
+    let gap = (m.em * 0.9).round();
+    let gpu_w = measure(Table::Gpu.label(), &attrs).width.ceil();
+    let cpu_w = measure(Table::Cpu.label(), &attrs).width.ceil();
+    let gpu_x = m.width - gpu_w;
+    let cpu_x = gpu_x - gap - cpu_w;
+    // Each label's click area reaches halfway into the gap and down to the
+    // first row, so the small text is not a small target.
+    let area = |x: f64, w: f64| rect(x - gap / 2.0, 0.0, w + gap, m.rows_top());
+    [
+        (cpu_x, area(cpu_x, cpu_w), Table::Cpu),
+        (gpu_x, area(gpu_x, gpu_w), Table::Gpu),
+    ]
 }
 
 fn contains(rect: &NSRect, point: NSPoint) -> bool {
@@ -264,7 +368,7 @@ fn buttons(m: &Metrics, top: f64) -> [(NSRect, Action); 2] {
 
 impl DashboardView {
     /// Replace what the view draws and have it redraw. The frame is left
-    /// alone: the row count is the same from one tick to the next.
+    /// alone: it is always tall enough for a full list.
     pub fn set_snapshot(&self, snapshot: Snapshot) {
         self.ivars().borrow_mut().snapshot = snapshot;
         self.setNeedsDisplay(true);
@@ -360,8 +464,11 @@ impl Metrics {
     fn row_height(&self) -> f64 {
         (self.em * 2.2).round()
     }
-    fn processes_height(&self, snapshot: &Snapshot) -> f64 {
-        let rows = snapshot.rows.len().max(1) as f64;
+    /// Room for a full list whichever is showing, so switching between them
+    /// — or a list filling up after the first tick — never needs a resize,
+    /// which an open menu would not give it.
+    fn processes_height(&self, _snapshot: &Snapshot) -> f64 {
+        let rows = crate::procs::TOP as f64;
         self.rows_top() + rows * self.row_height() + (self.em * 0.3).round()
     }
 
@@ -421,29 +528,26 @@ fn draw_header(s: &Snapshot, m: &Metrics) {
         &unit_attrs,
     );
 
+    // The GPU's number is its clock-weighted load, not its busy time.
     if s.wants_gpu {
-        let mid = system(m.em * 1.7, unsafe { NSFontWeightBold });
-        let mid_unit = system(m.em * 1.0, unsafe { NSFontWeightRegular });
-        let mid_attrs = attrs(&mid, &label, 0.0);
-        let mid_unit_attrs = attrs(&mid_unit, &secondary, 0.0);
         let (value, unit) = match s.gpu {
-            Some(gpu) => (format!("{:.0}", gpu.device.clamp(0.0, 1.0) * 100.0), "%"),
+            Some(gpu) => (format!("{:.0}", gpu.load.clamp(0.0, 1.0) * 100.0), "%"),
             None => ("—".to_string(), ""),
         };
-        let unit_width = measure(unit, &mid_unit_attrs).width;
+        let unit_width = measure(unit, &unit_attrs).width;
         let gap = if unit.is_empty() {
             0.0
         } else {
-            (m.em * 0.15).round()
+            (m.em * 0.2).round()
         };
-        let value_width = measure(&value, &mid_attrs).width;
+        let value_width = measure(&value, &big_attrs).width;
         let x = right - unit_width - gap - value_width;
-        draw(&value, x, baseline - mid.ascender(), &mid_attrs);
+        draw(&value, x, number_y, &big_attrs);
         draw(
             unit,
             x + value_width + gap,
-            baseline - mid_unit.ascender(),
-            &mid_unit_attrs,
+            baseline - big_unit.ascender(),
+            &unit_attrs,
         );
     }
 
@@ -471,13 +575,21 @@ fn draw_header(s: &Snapshot, m: &Metrics) {
         );
     }
 
-    // The GPU's three figures as pills from the right: device, renderer, tiler.
+    // The GPU's pills from the right: load in colour, then the two factors
+    // it is the product of — how busy, and how fast the clock — in grey.
     if s.wants_gpu {
-        let figures = s.gpu.map_or([0.0; 3], |g| [g.device, g.renderer, g.tiler]);
+        let figures = s
+            .gpu
+            .map_or([0.0; 3], |g| [g.load, g.busy, g.clock.unwrap_or(0.0)]);
+        let load_color = if figures[0] >= HOT_GPU {
+            NSColor::systemRedColor()
+        } else {
+            NSColor::systemGreenColor()
+        };
         let colors = [
-            NSColor::systemGreenColor(),
-            NSColor::systemPurpleColor(),
-            NSColor::systemPinkColor(),
+            load_color,
+            NSColor::systemGrayColor(),
+            NSColor::systemGrayColor(),
         ];
         for (i, (load, color)) in figures.iter().zip(&colors).enumerate() {
             let x = right - pill_w - (2 - i) as f64 * (pill_w + gap);
@@ -498,14 +610,7 @@ fn draw_header(s: &Snapshot, m: &Metrics) {
     let cores_text = format!("{} cores", s.cores.len());
     draw(&cores_text, m.inset, m.caption_top(), &caption);
     if s.wants_gpu {
-        let text = match s.gpu {
-            Some(g) => format!(
-                "render {:.0} - tiler {:.0}",
-                g.renderer.clamp(0.0, 1.0) * 100.0,
-                g.tiler.clamp(0.0, 1.0) * 100.0
-            ),
-            None => "not reporting".to_string(),
-        };
+        let text = s.gpu.map_or("not reporting".to_string(), gpu_caption);
         let w = measure(&text, &caption).width;
         draw(&text, right - w, m.caption_top(), &caption);
     }
@@ -516,22 +621,39 @@ fn draw_processes(s: &Snapshot, m: &Metrics, hovered: Option<usize>) {
     let label = NSColor::labelColor();
     let tertiary = NSColor::tertiaryLabelColor();
 
-    // Section title with its sampling window on the right.
+    // Section title. On its right, the CPU / GPU switch as two labels in the
+    // heading's own type — the chosen one in the label colour, the other
+    // dimmed — or, on a machine with no GPU to switch to, the sampling window.
     let heading = system(m.em * 0.85, unsafe { NSFontWeightSemibold });
-    let heading_attrs = attrs(&heading, &label, 0.06 * heading.pointSize());
+    let kern = 0.06 * heading.pointSize();
+    let heading_attrs = attrs(&heading, &label, kern);
     draw("TOP PROCESSES", m.inset, m.section_top(), &heading_attrs);
-    let window_attrs = attrs(
-        &system(m.em * 0.85, unsafe { NSFontWeightRegular }),
-        &tertiary,
-        0.0,
-    );
-    let window = format!("{:.0}s", crate::UPDATE_INTERVAL_SECONDS);
-    draw(
-        &window,
-        right - measure(&window, &window_attrs).width,
-        m.section_top(),
-        &window_attrs,
-    );
+    let shown = s.table();
+    if s.wants_gpu {
+        let dimmed = attrs(&heading, &tertiary, kern);
+        for (x, _, table) in switch(m) {
+            let attrs = if table == shown {
+                &heading_attrs
+            } else {
+                &dimmed
+            };
+            draw(table.label(), x, m.section_top(), attrs);
+        }
+    } else {
+        let window_attrs = attrs(
+            &system(m.em * 0.85, unsafe { NSFontWeightRegular }),
+            &tertiary,
+            0.0,
+        );
+        let window = format!("{:.0}s", crate::UPDATE_INTERVAL_SECONDS);
+        draw(
+            &window,
+            right - measure(&window, &window_attrs).width,
+            m.section_top(),
+            &window_attrs,
+        );
+    }
+    let rows = s.shown_rows();
 
     let row_h = m.row_height();
     let icon = (m.em * 1.55).round();
@@ -544,10 +666,16 @@ fn draw_processes(s: &Snapshot, m: &Metrics, hovered: Option<usize>) {
     let share_attrs = attrs(&system(m.em, unsafe { NSFontWeightMedium }), &label, 0.0);
     let track = label.colorWithAlphaComponent(0.12);
 
-    if s.rows.is_empty() {
+    if rows.is_empty() {
         let waiting = attrs(&italic(m.em), &tertiary, 0.0);
+        // The CPU list is only ever empty before its first interval; the GPU
+        // list is empty whenever nothing is drawing.
+        let message = match shown {
+            Table::Cpu => "sampling…",
+            Table::Gpu => "nothing using the GPU",
+        };
         draw(
-            "sampling…",
+            message,
             m.inset + icon + gap,
             m.rows_top() + ((row_h - m.em * 1.2) / 2.0).round(),
             &waiting,
@@ -555,7 +683,7 @@ fn draw_processes(s: &Snapshot, m: &Metrics, hovered: Option<usize>) {
         return;
     }
 
-    for (i, row) in s.rows.iter().enumerate() {
+    for (i, row) in rows.iter().enumerate() {
         let top = m.rows_top() + i as f64 * row_h;
         let is_hovered = hovered == Some(i);
         if is_hovered {
@@ -602,8 +730,9 @@ fn draw_processes(s: &Snapshot, m: &Metrics, hovered: Option<usize>) {
         let name_x = m.inset + icon + gap;
         let text_y = top + ((row_h - measure("X", &name_attrs).height) / 2.0).round();
 
-        // A hovered row trades its meter and share for the two buttons.
-        if is_hovered {
+        // A hovered row trades its meter and share for the two buttons —
+        // unless it is a process this user could not signal anyway.
+        if is_hovered && row.ours {
             let controls = buttons(m, top);
             let name = truncate(
                 &row.name,
@@ -638,10 +767,11 @@ fn draw_processes(s: &Snapshot, m: &Metrics, hovered: Option<usize>) {
         track.set();
         pill(rect(meter_x, meter_y, meter_w, meter_h), meter_h / 2.0);
         if row.share > 0.0 {
-            if row.share >= HOT_PROCESS {
-                NSColor::systemOrangeColor()
-            } else {
-                NSColor::systemBlueColor()
+            match shown {
+                Table::Cpu if row.share >= HOT_PROCESS => NSColor::systemOrangeColor(),
+                Table::Cpu => NSColor::systemBlueColor(),
+                Table::Gpu if row.share >= HOT_GPU => NSColor::systemOrangeColor(),
+                Table::Gpu => NSColor::systemGreenColor(),
             }
             .set();
             pill(
@@ -655,13 +785,40 @@ fn draw_processes(s: &Snapshot, m: &Metrics, hovered: Option<usize>) {
             );
         }
 
-        let share = crate::bar::cores_percent(row.share);
+        let share = match shown {
+            Table::Cpu => crate::bar::cores_percent(row.share),
+            Table::Gpu => gpu_percent(row.share),
+        };
         draw(
             &share,
             right - measure(&share, &share_attrs).width,
             text_y,
             &share_attrs,
         );
+    }
+}
+
+/// The line under the GPU's pills: what it is drawing and at what clock,
+/// "0.5W @ 338MHz". Either half may be missing — no clock while idle or on a
+/// machine that will not say — and with neither, the busy time stands in.
+fn gpu_caption(gpu: Gpu) -> String {
+    let watts = gpu.watts.map(|watts| format!("{watts:.1}W"));
+    let clock = gpu.mhz.map(|mhz| format!("{mhz:.0}MHz"));
+    match (watts, clock) {
+        (Some(watts), Some(clock)) => format!("{watts} @ {clock}"),
+        (Some(only), None) | (None, Some(only)) => only,
+        (None, None) => format!("busy {:.0}", gpu.busy.clamp(0.0, 1.0) * 100.0),
+    }
+}
+
+/// A process's share of the GPU. These are often a few percent or less, so
+/// the small ones keep a decimal.
+fn gpu_percent(share: f64) -> String {
+    let percent = share.max(0.0) * 100.0;
+    if percent < 10.0 {
+        format!("{percent:.1}%")
+    } else {
+        format!("{percent:.0}%")
     }
 }
 
@@ -897,6 +1054,25 @@ unsafe extern "C" {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn captions_the_gpu() {
+        let gpu = |watts, mhz| Gpu {
+            busy: 0.39,
+            watts,
+            mhz,
+            ..Gpu::default()
+        };
+        assert_eq!(gpu_caption(gpu(Some(0.52), Some(338.0))), "0.5W @ 338MHz");
+        assert_eq!(
+            gpu_caption(gpu(Some(30.0), Some(1578.0))),
+            "30.0W @ 1578MHz"
+        );
+        assert_eq!(gpu_caption(gpu(Some(0.0), None)), "0.0W");
+        assert_eq!(gpu_caption(gpu(None, None)), "busy 39");
+        assert_eq!(gpu_percent(0.036), "3.6%");
+        assert_eq!(gpu_percent(0.91), "91%");
+    }
 
     /// Every Mac has a product name in its device tree and a chip string.
     #[test]
