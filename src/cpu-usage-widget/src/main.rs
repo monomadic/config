@@ -590,6 +590,7 @@ fn snapshots(ui: &Ui) -> (Snapshot, Snapshot) {
                 name: p.name.clone(),
                 share: p.share,
                 icon: p.path.as_deref().and_then(dashboard::icon_for),
+                path: p.path.clone(),
                 ours: procs::is_ours(p.pid),
             })
             .collect()

@@ -93,6 +93,8 @@ pub struct Row {
     /// Cores for a CPU row, share of the GPU for a GPU row.
     pub share: f64,
     pub icon: Option<Retained<NSImage>>,
+    /// The executable's full path, shown as the row's tooltip.
+    pub path: Option<String>,
     /// Whether Quit and Kill could do anything: the GPU list names root's
     /// processes too, and those rows get no buttons.
     pub ours: bool,
@@ -250,6 +252,7 @@ define_class!(
                     });
             if switched {
                 self.ivars().borrow_mut().hovered = None;
+                self.sync_tooltip();
                 self.setNeedsDisplay(true);
                 return;
             }
@@ -290,8 +293,24 @@ impl DashboardView {
             changed
         };
         if changed {
+            self.sync_tooltip();
             self.setNeedsDisplay(true);
         }
+    }
+
+    /// The view's tooltip is the hovered row's executable path. One tooltip
+    /// for the whole view, retargeted as the pointer moves, rather than a
+    /// tooltip rect per row: the rows change under the pointer every tick.
+    fn sync_tooltip(&self) {
+        let path = {
+            let ivars = self.ivars().borrow();
+            ivars
+                .hovered
+                .and_then(|index| ivars.snapshot.shown_rows().get(index))
+                .and_then(|row| row.path.as_deref())
+                .map(NSString::from_str)
+        };
+        self.setToolTip(path.as_deref());
     }
 }
 
@@ -371,6 +390,7 @@ impl DashboardView {
     /// alone: it is always tall enough for a full list.
     pub fn set_snapshot(&self, snapshot: Snapshot) {
         self.ivars().borrow_mut().snapshot = snapshot;
+        self.sync_tooltip();
         self.setNeedsDisplay(true);
     }
 

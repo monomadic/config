@@ -68,7 +68,7 @@ choice is remembered) and lists each process
 with its app icon (from the `.app` bundle around its executable, via
 `NSWorkspace`), a meter and its share in Activity Monitor's convention — 100%
 is one core, the meter stops there, and the number keeps counting; a process
-holding a whole core or more gets the hot colour. Hovering a row swaps its
+holding a whole core or more gets the hot colour. Hovering a row shows its executable's full path as a tooltip and swaps its
 meter for two buttons: **Quit** asks the app to quit (its own quit for an
 app, `SIGTERM` for anything else) and **Kill** forces it (`SIGKILL`, or
 AppKit's force-terminate for an app). Rows for processes you could not signal
