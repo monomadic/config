@@ -485,8 +485,9 @@ impl Metrics {
     fn pill_width(&self) -> f64 {
         (self.em * 0.6).round()
     }
+    /// Half a pill's width, so a strip reads as one meter.
     fn pill_gap(&self) -> f64 {
-        (self.em * 0.6).round()
+        (self.em * 0.3).round()
     }
 }
 
