@@ -22,10 +22,10 @@ use objc2::{
     AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send,
 };
 use objc2_app_kit::{
-    NSBezierPath, NSColor, NSCompositingOperation, NSEvent, NSFont, NSFontAttributeName,
-    NSFontDescriptorSymbolicTraits, NSFontWeight, NSFontWeightBold, NSFontWeightMedium,
-    NSFontWeightRegular, NSFontWeightSemibold, NSForegroundColorAttributeName, NSImage,
-    NSKernAttributeName, NSRunningApplication, NSStringDrawing, NSTrackingArea,
+    NSAutoresizingMaskOptions, NSBezierPath, NSColor, NSCompositingOperation, NSEvent, NSFont,
+    NSFontAttributeName, NSFontDescriptorSymbolicTraits, NSFontWeight, NSFontWeightBold,
+    NSFontWeightMedium, NSFontWeightRegular, NSFontWeightSemibold, NSForegroundColorAttributeName,
+    NSImage, NSKernAttributeName, NSRunningApplication, NSStringDrawing, NSTrackingArea,
     NSTrackingAreaOptions, NSView, NSWorkspace,
 };
 use objc2_core_foundation::{CFData, CFString};
@@ -335,7 +335,7 @@ fn switch(m: &Metrics) -> [(f64, NSRect, Table); 2] {
     let gap = (m.em * 0.9).round();
     let gpu_w = measure(Table::Gpu.label(), &attrs).width.ceil();
     let cpu_w = measure(Table::Cpu.label(), &attrs).width.ceil();
-    let gpu_x = m.width - gpu_w;
+    let gpu_x = m.right() - gpu_w;
     let cpu_x = gpu_x - gap - cpu_w;
     // Each label's click area reaches halfway into the gap and down to the
     // first row, so the small text is not a small target.
@@ -359,7 +359,7 @@ fn buttons(m: &Metrics, top: f64) -> [(NSRect, Action); 2] {
     let w = (m.em * 3.1).round();
     let gap = (m.em * 0.4).round();
     let y = top + ((m.row_height() - h) / 2.0).round();
-    let kill_x = m.width - w;
+    let kill_x = m.right() - w;
     [
         (rect(kill_x - gap - w, y, w, h), Action::Quit),
         (rect(kill_x, y, w, h), Action::Kill),
@@ -393,7 +393,10 @@ impl DashboardView {
             hovered: None,
             tracking: None,
         }));
-        unsafe { msg_send![super(this), initWithFrame: frame] }
+        let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
+        // Follow the menu's width should a native row ever make it wider.
+        this.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable);
+        this
     }
 }
 
@@ -401,11 +404,13 @@ impl DashboardView {
 struct Metrics {
     em: f64,
     width: f64,
-    /// Left inset, chosen to line the content up with native item titles.
-    /// There is no right inset: AppKit stretches the view to the item width
-    /// less the menu's own trailing margin, and the submenu chevron on the
-    /// native rows ends exactly at the view's right edge, so running the
-    /// content to that edge is what lines the two up.
+    /// The inset on both sides, chosen to line the content up with native
+    /// item titles on the left and the submenu chevrons on the right. The
+    /// view spans the whole menu: it is created at the menu's intended width
+    /// and is width-sizable, and the native rows are kept from needing more
+    /// (see `CHEVRON_ROOM_RATIO` in `main`). An earlier macOS stretched the
+    /// view short of the trailing margin instead, and drawing to the view's
+    /// edge was right then; on 26.5 that left the right margin twice the left.
     inset: f64,
 }
 
@@ -421,8 +426,13 @@ impl Metrics {
         Metrics {
             em,
             width: width.max((em * WIDTH_RATIO).round()),
-            inset: (em * 1.08).round(),
+            inset: (em * 1.2).round(),
         }
+    }
+
+    /// Where content ends on the right.
+    fn right(&self) -> f64 {
+        self.width - self.inset
     }
 
     // -- header rows, top-down --
@@ -483,7 +493,7 @@ impl Metrics {
 // ---- drawing ---------------------------------------------------------------
 
 fn draw_header(s: &Snapshot, m: &Metrics) {
-    let right = m.width;
+    let right = m.right();
 
     // Machine name, centred.
     let title = attrs(
@@ -617,7 +627,7 @@ fn draw_header(s: &Snapshot, m: &Metrics) {
 }
 
 fn draw_processes(s: &Snapshot, m: &Metrics, hovered: Option<usize>) {
-    let right = m.width;
+    let right = m.right();
     let label = NSColor::labelColor();
     let tertiary = NSColor::tertiaryLabelColor();
 

@@ -40,8 +40,10 @@ use dashboard::{DashboardView, Part, Snapshot, Table};
 pub const UPDATE_INTERVAL_SECONDS: f64 = 2.0;
 
 /// Room left at the right of a value-bearing row for the submenu chevron
-/// AppKit draws there, in ems of the menu font.
-const CHEVRON_ROOM_RATIO: f64 = 1.0;
+/// AppKit draws there, in ems of the menu font. AppKit sizes the menu to the
+/// widest row — the tab stop plus its own chevron column — so this is also
+/// what keeps the native rows from making the menu wider than the dashboard.
+const CHEVRON_ROOM_RATIO: f64 = 2.6;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum LayoutStyle {
