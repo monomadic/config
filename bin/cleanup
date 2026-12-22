@@ -48,6 +48,7 @@
 #
 # CLEANUP_ROOTS      dirs searched for worktrees and cargo projects (default $HOME)
 # CLEANUP_MIN_MB     smallest unknown cache dir worth listing        (default 200)
+# CLEANUP_FLOOR_MB   rows that would free less than this are hidden  (default 100; 0 shows all)
 # CLEANUP_SRC        where your repos live                           (default $SRC_PATH or ~/src)
 # CLEANUP_BIG_DIRS   dirs scanned for large files    (default ~/Movies ~/Music ~/Downloads ~/Pictures)
 # CLEANUP_BIG_MB     "large" threshold                               (default 250)
@@ -81,6 +82,7 @@ source $dotfiles/bin/lib/topaz-app.zsh
 
 roots=(${=CLEANUP_ROOTS:-$HOME})
 min_kb=$(( ${CLEANUP_MIN_MB:-200} * 1024 ))
+floor_kb=$(( ${CLEANUP_FLOOR_MB:-100} * 1024 ))
 src_dir=${CLEANUP_SRC:-${SRC_PATH:-$HOME/src}}
 big_mb=${CLEANUP_BIG_MB:-250}
 big_dirs=(${=CLEANUP_BIG_DIRS:-$HOME/Movies $HOME/Music $HOME/Downloads $HOME/Pictures})
@@ -216,9 +218,12 @@ row() { print -r -- "${(pj:\t:)@}" }
 tip() { [[ -n $CLEANUP_NOTIPS ]] || print -r -- "$1"$'\t'"$ICON[tip] $2" >> $CLEANUP_TMP/tips }
 
 # Raw rows on stdin -> fzf lines "kind \t arg1 \t arg2 \t display", biggest first.
+# A row that would free less than the floor is left out. Rows with a label of
+# their own (▸ ↩ ↗ gone) and location rows aren't about space, so they stay.
 format() {
   local kb label kind a1 a2 tag risk text
   sort -t$'\t' -k1,1rn | while IFS=$'\t' read -r kb label kind a1 a2 tag risk text; do
+    [[ $label == - && $kind != runtime-location ]] && (( kb < floor_kb )) && continue
     [[ $label == - ]] && { human $kb; label=$REPLY }
     printf '%s\t%s\t%s\t%s%s\e[0m  \e[1;38;5;215m%7s\e[0m  \e[38;5;109m%-8s\e[0m %s\n' \
       $kind $a1 $a2 $RISK[$risk] $ICON[$tag] $label $tag $text
@@ -704,7 +709,7 @@ scan_brew() {
       T) kb=$(( match[1] * 1073741824 )) ;;
     esac
   fi
-  row ${kb%.*} $label brew - - brew s 'Homebrew  brew cleanup -s --prune=all'
+  (( ${kb%.*} >= floor_kb )) && row ${kb%.*} $label brew - - brew s 'Homebrew  brew cleanup -s --prune=all'
 }
 
 scan_ytdlp() {

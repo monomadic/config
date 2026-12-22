@@ -24,7 +24,8 @@ class StorageTests(unittest.TestCase):
         self.env = dict(os.environ, HOME=str(root), CLEANUP_TMP=str(scratch),
                         CLEANUP_SRC=str(root / "src"), TOPAZ_APP=str(root / "App"),
                         CLEANUP_USB=str(self.usb), CLEANUP_TOWER=str(self.tower),
-                        CLEANUP_TOWER_UP="1", CLEANUP_PHOTO_MODELS="")
+                        CLEANUP_TOWER_UP="1", CLEANUP_PHOTO_MODELS="",
+                        CLEANUP_FLOOR_MB="0")  # fixtures are a few bytes
         self.weight = self.models / "ahq-v12-net.tz3"
         self.weight.write_bytes(b"original")
 
