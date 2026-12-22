@@ -523,13 +523,23 @@ scan_files() {
 
 # --- scanners: ~/src --------------------------------------------------------------
 
+# Walking ~/src is the slow part of the whole scan, so scan_src does it once:
+# one du, two levels deep, gives every repo and every folder directly inside
+# one. Anything deeper (a nested target dir, a worktree) is measured on demand.
+typeset -A src_du
+
+src_kb() {  # kb of a path under ~/src -> REPLY
+  REPLY=$src_du[$1]
+  [[ -n $REPLY ]] || kb_of $1
+}
+
 scan_repos() {
   [[ -d $src_dir ]] || return
   local d f name kb branch dirty stash remote unpushed last wts flags risk
   local -a risky
   for d in $src_dir/*(N/); do
     name=${d:t}
-    kb_of $d; kb=$REPLY
+    src_kb $d; kb=$REPLY
     if [[ -e $d/.git ]]; then
       branch=$(git -C $d symbolic-ref --short -q HEAD || git -C $d rev-parse --short HEAD 2>/dev/null)
       dirty=$(git -C $d status --porcelain 2>/dev/null | wc -l | tr -d ' ')
@@ -610,7 +620,8 @@ scan_cargo() {
   done
   (( $#targets )) || { : > $CLEANUP_TMP/cargo.txt; return }
   print -rl -- $targets > $CLEANUP_TMP/cargo.txt
-  du -sk -- $targets 2>/dev/null | while IFS=$'\t' read -r kb dir; do
+  for dir in $targets; do
+    src_kb $dir; kb=$REPLY
     (( total += kb ))
     tilde ${dir:h}
     row $kb - cargo $dir - cargo s $REPLY
@@ -626,7 +637,8 @@ scan_data() {
   local d sub kb total=0 n=0
   for d in $src_dir/*(N/); do
     [[ -e $d/.git ]] || continue
-    du -sk -- $d/*(DN/) 2>/dev/null | while IFS=$'\t' read -r kb sub; do
+    for sub in $d/*(DN/); do
+      src_kb $sub; kb=$REPLY
       if [[ $sub == $research_dir ]]; then
         row $kb - menu research - data c "topaz-kit/local · browse research items"
         continue
@@ -679,16 +691,22 @@ scan_research() {
 }
 
 scan_src() {
-  local raw=$CLEANUP_TMP/sub-src.raw total
-  { scan_repos; scan_worktrees; scan_cargo; scan_data } > $raw
+  local raw=$CLEANUP_TMP/sub-src.raw total kb p part
+  scan_worktrees > $raw.worktrees &   # needs nothing from the walk below
+  src_du=()
+  [[ -d $src_dir ]] && du -k -d 2 -- $src_dir 2>/dev/null |
+    while IFS=$'\t' read -r kb p; do src_du[$p]=$kb; done
+  for part in repos cargo data; do scan_$part > $raw.$part & done
+  wait
+  cat $raw.{repos,worktrees,cargo,data} > $raw
   format < $raw > $CLEANUP_TMP/list.src
   # Worktrees and cargo dirs live inside the repos' own sizes; count each byte once.
   total=$(awk -F'\t' '$3 ~ /^(repo|plain|file)$/ {s += $1} END {print s + 0}' $raw)
   local nrepos=$(grep -c $'\trepo\t' $raw) nwt=$(grep -cE $'\t(worktree|orphan)\t' $raw)
   row $total - menu src - src c "~/src ${ICON[more]}  ${dim}$nrepos repos · $nwt worktrees · cargo target dirs${o}"
   if [[ -s $CLEANUP_TMP/cargo.txt ]]; then
-    kb_of ${(f)"$(<$CLEANUP_TMP/cargo.txt)"}
-    (( REPLY > 5242880 )) && { human $REPLY
+    kb=$(awk -F'\t' '$3 == "cargo" {s += $1} END {print s + 0}' $raw)
+    (( kb > 5242880 )) && { human $kb
       tip 50 "cargo target dirs hold $REPLY  ${dim}→ ~/src ${ICON[more]}: they rebuild on the next cargo build${o}" }
   fi
 }

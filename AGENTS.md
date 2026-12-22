@@ -269,6 +269,8 @@ thresholds are `CLEANUP_*` env vars (listed in the script header). Test it again
 temp dirs with `CLEANUP_SYNC_SRC/DST`, `CLEANUP_ARCHIVE`, `TOPAZ_APP`,
 `YT_DLP_TEMP_DIR`, `CLEANUP_YTDLP_JSON` (and stub `yt-dlp`/`dl-porn` on `PATH`) and
 `CLEANUP_TOWER_UP=1`, `CLEANUP_USB` (plain folders, or empty for none) — never by answering its prompts with the live paths.
+Rows that would free under 100 MB are hidden (`CLEANUP_FLOOR_MB`), so fixtures of a few bytes need `CLEANUP_FLOOR_MB=0`.
+The main menu's scan runs behind fzf and redraws it over a `--listen` socket in `$CLEANUP_TMP`; `--list` stays synchronous.
 **Coding agents commit their own work.** `bin/agent-commit-guard` is the Stop
 hook for Claude Code (`config/claude/settings.json`) and Codex
 (`config/codex/hooks.json`): a turn can't end on a dirty tree, and the commit
