@@ -820,22 +820,90 @@ scan_caches() {
 
 # --- lists ----------------------------------------------------------------------
 
-list_main() {
-  # Every scanner runs at once; output keeps a fixed section order.
-  local s p
-  local -a order=(sync ytdlp topaz runtime files src brew caches)
-  local -A pid
+# The main list's sections, in the order they are shown: scanner, tag, name.
+main_order=(sync ytdlp topaz runtime files src brew caches)
+typeset -A main_tag=(sync sync ytdlp ytdlp topaz topaz runtime model files files src src brew brew caches cache)
+typeset -A main_name=(
+  sync 'Downloads sync'  ytdlp 'yt-dlp partials'  topaz 'Topaz app models'
+  runtime 'Topaz runtime models'  files 'Large files'  src '~/src'
+  brew 'Homebrew'  caches 'Caches and the Trash'
+)
+
+# Tell the main menu's fzf (it listens on a socket, see view) to redraw.
+main_notify() {
+  [[ -S $CLEANUP_TMP/fzf.sock ]] || return
+  curl -s --max-time 2 --unix-socket $CLEANUP_TMP/fzf.sock -XPOST http://localhost \
+    -d "reload($self --relist main)" > /dev/null 2>&1
+}
+
+# Every scanner runs at once, each leaving <section>.fmt when it is done.
+# With an argument, the menu is told as each one lands. Sets scan_pids.
+main_scan_start() {
+  local s
+  scan_pids=()
   : > $CLEANUP_TMP/drop
   : > $CLEANUP_TMP/tips
-  : > $CLEANUP_TMP/list.main
-  for s in $order; do
-    scan_$s > $CLEANUP_TMP/$s.raw 2>/dev/null &
-    p=$!; pid[$s]=$p
+  for s in $main_order; do rm -f $CLEANUP_TMP/$s.fmt; done
+  for s in $main_order; do
+    {
+      scan_$s > $CLEANUP_TMP/$s.raw 2>/dev/null
+      format < $CLEANUP_TMP/$s.raw > $CLEANUP_TMP/$s.fmt.part
+      mv $CLEANUP_TMP/$s.fmt.part $CLEANUP_TMP/$s.fmt
+      [[ -n $1 ]] && main_notify
+    } &
+    scan_pids+=($!)
   done
-  for s in $order; do
-    wait $pid[$s]
-    format < $CLEANUP_TMP/$s.raw | tee -a $CLEANUP_TMP/list.main
+}
+
+# The main list as it stands: finished sections, and a dimmed row for each
+# one still scanning. The order is fixed, so rows don't jump as they arrive.
+main_snapshot() {
+  local s
+  for s in $main_order; do
+    if [[ -e $CLEANUP_TMP/$s.fmt ]]; then cat $CLEANUP_TMP/$s.fmt
+    else printf 'loading\t%s\t-\t\e[2m%s  %7s  %-8s %s — scanning…\e[0m\n' \
+           $s $ICON[$main_tag[$s]] '…' $main_tag[$s] $main_name[$s]
+    fi
   done
+}
+
+main_pending() {  # sections still scanning -> reply
+  local s
+  reply=()
+  for s in $main_order; do [[ -e $CLEANUP_TMP/$s.fmt ]] || reply+=($s); done
+}
+
+main_scanning() {
+  [[ -e $CLEANUP_TMP/scanning ]] && kill -0 "$(<$CLEANUP_TMP/scan.pid)" 2>/dev/null
+}
+
+# The scan behind the menu: runs on its own, the menu fills in as it goes.
+main_scan_bg() {
+  local -a scan_pids
+  print $$ > $CLEANUP_TMP/scan.pid
+  trap 'kill $scan_pids 2>/dev/null; exit' TERM INT
+  main_scan_start notify
+  wait
+  main_snapshot > $CLEANUP_TMP/list.main
+  rm -f $CLEANUP_TMP/scanning
+  main_notify
+}
+
+# Start that scan unless one is running. The marker goes down before the
+# scan is spawned so a redraw in between already shows the loading rows.
+main_rescan() {
+  main_scanning && return
+  print $$ > $CLEANUP_TMP/scan.pid
+  : > $CLEANUP_TMP/scanning
+  $self --scan < /dev/null > /dev/null 2>&1 &!
+}
+
+# Without a menu to fill in (--list): scan, wait, print.
+list_main() {
+  local -a scan_pids
+  main_scan_start
+  wait
+  main_snapshot | tee $CLEANUP_TMP/list.main
 }
 
 # A submenu is rescanned on its own: its scanner writes list.<view>.
@@ -855,6 +923,12 @@ list_view() {
 # A full scan takes a while, so after an action the menu is redrawn from the
 # last scan minus the rows that action dealt with. ctrl-r rescans for real.
 relist() {
+  if [[ $1 == main && -e $CLEANUP_TMP/scanning ]]; then
+    if [[ -s $CLEANUP_TMP/drop ]]; then main_snapshot | grep -vFf $CLEANUP_TMP/drop
+    else main_snapshot
+    fi
+    return
+  fi
   if [[ $1 == storage || $1 == research || ! -e $CLEANUP_TMP/list.$1 ]]; then
     list_view $1; return
   fi
@@ -873,6 +947,11 @@ header() {
   else col=$c_grn; fi
   human $free; local f=$REPLY; human $total
   print -r -- "${col}$ICON[disk]${o}  ${bold}$f free${o} ${dim}of $REPLY${o}"
+  if [[ $CLEANUP_VIEW == main && -e $CLEANUP_TMP/scanning ]]; then
+    main_pending
+    local -a names=(); for line in $reply; do names+=($main_name[$line]); done
+    (( $#reply )) && print -r -- "${c_amb}⟳${o} ${dim}scanning $#reply of $#main_order · ${(j:, :)names}${o}"
+  fi
   if [[ $CLEANUP_VIEW == main && -s $CLEANUP_TMP/tips ]]; then
     sort -n $CLEANUP_TMP/tips | cut -f2- | head -4 | sed $'s/^/\e[38;5;221m/;s/ /\e[0m /'
   fi
@@ -1222,6 +1301,7 @@ run() {
   local kind=$1 a1=$2 a2=$3 what before msg keep_row=
   local free0=$(df -k $HOME | awk 'NR==2 {print $4}')
   [[ $kind == menu ]] && { $self --view $a1; return }
+  [[ $kind == loading ]] && return
   print -r -- 'cancelled' > $CLEANUP_TMP/last
   print 0 > $CLEANUP_TMP/freed_kb
 
@@ -1807,6 +1887,11 @@ preview_ytdlp() {
 
 preview() {
   local kind=$1 a1=$2 a2=$3 kb p out risk users note=
+  if [[ $kind == loading ]]; then
+    print -r -- "${bold}$main_name[$a1]${o}"
+    print -r -- "${dim}Still scanning. Its rows take this one's place when it finishes.${o}"
+    return
+  fi
   out=$(advice $kind $a1 $a2)
   risk=${out%%$'\n'*}
   case $kind in   # same call the row made: a model your presets use needs a second look
@@ -1928,9 +2013,15 @@ view() {
   local v=${1:-main}
   export CLEANUP_VIEW=$v
   local act="execute($self --run {1} {2} {3})+reload($self --relist $v)"
-  local initial="$self --relist $v"
-  [[ $v == main && ! -s $CLEANUP_TMP/list.main ]] && initial="$self --list main"
-  $=initial | fzf --ansi --disabled --no-sort --layout=reverse --delimiter=$'\t' --with-nth=4.. \
+  local initial="$self --relist $v" rescan="reload($self --list $v)"
+  local -a listen=()
+  if [[ $v == main ]]; then
+    # The scan runs behind the menu and redraws it through this socket.
+    listen=(--listen=$CLEANUP_TMP/fzf.sock)
+    rescan="execute-silent($self --rescan)+reload($self --relist main)"
+    [[ -s $CLEANUP_TMP/list.main ]] || main_rescan
+  fi
+  $=initial | fzf $listen --ansi --disabled --no-sort --layout=reverse --delimiter=$'\t' --with-nth=4.. \
     --tiebreak=index --prompt="$(view_prompt)" --pointer='▌' --info=inline-right \
     --no-scrollbar --highlight-line \
     --color='fg+:252,bg+:236,hl:215,hl+:215,pointer:215,prompt:109,header:245,info:240,border:238,gutter:-1' \
@@ -1942,7 +2033,7 @@ view() {
     --bind="/:unbind(j,k,g,G,l,h,q,?)+enable-search+change-prompt(/ )" \
     --bind="esc:transform($self --esc)" \
     --bind="ctrl-a:execute($self --run-all {*f})+reload($self --relist $v)" \
-    --bind="ctrl-r:reload($self --list $v)"
+    --bind="ctrl-r:$rescan"
 }
 
 # --- entry --------------------------------------------------------------------
@@ -1953,12 +2044,14 @@ esac
 
 if [[ ! -d $CLEANUP_TMP ]]; then
   export CLEANUP_TMP=$(mktemp -d -t cleanup)
-  trap 'rm -rf -- $CLEANUP_TMP' EXIT INT TERM
+  trap '[[ -e $CLEANUP_TMP/scanning ]] && kill "$(<$CLEANUP_TMP/scan.pid)" 2>/dev/null; rm -rf -- $CLEANUP_TMP' EXIT INT TERM
   : > $CLEANUP_TMP/last
 fi
 
 case $1 in
   --relist)  relist ${2:-main}; exit ;;
+  --scan)    main_scan_bg; exit ;;
+  --rescan)  main_rescan; exit ;;
   --run-all) run_all $2; exit ;;
   --run)     run "${@:2}"; exit ;;
   --preview) preview "${@:2}"; exit ;;
