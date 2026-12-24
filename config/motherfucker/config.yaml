@@ -1,0 +1,102 @@
+hotkeys:
+  cmd+space: launcher
+keys:
+  enter: open
+  cmd+enter: reveal
+  cmd+r: reveal
+  ctrl+u: clear
+  ctrl+c: dismiss
+  escape: dismiss
+  cmd+a: select-all
+  up: move-up
+  down: move-down
+  cmd+shift+r: refresh-config
+  cmd+=: toggle-crt
+style:
+  width: 600
+  max_rows: 6
+  panel_background: '#000000'
+  panel_foreground: '#ffffff'
+  panel_opacity: 0.7
+  panel_padding: 20
+  panel_corner_radius: 18
+  item_foreground: '#ffffff'
+  item_font_size: 15
+  item_foreground_highlight: '#FFFF0F'
+  selected_item_background: '#AAAAFF'
+  selected_item_foreground: '#EEEEFF'
+  selected_item_opacity: 0.1
+  selected_item_corner_radius: 8
+  selected_item_foreground_highlight: '#FFFF0F'
+  input_font_size: 24
+  cpu_alert: '#F05450'
+  running_dot: '#F1FF0F'
+  border_width: 0
+  outer_border: '#FFFFFF'
+  outer_border_width: 10
+  outer_border_opacity: 0.05
+  outer_border_tint: 0.35
+  selected_item_border_width: 0
+  font_family: SF Pro Book
+  item_font_weight: ''
+crt:
+  enabled: true
+  scanlines: 0.6
+  glow: 0.6
+animation:
+  fade: false
+  scroll: true
+  hint_delay: 300
+icons:
+  search: ⌕
+  running_many: '􀢌 '
+  running_one: '􀏜 '
+  running_none: '􀥁 '
+  installed: '􀥃 '
+  utilities: wrench.and.screwdriver
+  system: gearshape
+  applications: app.badge
+  shortcut: '􀩼 '
+  engine: 􀢾
+modes:
+  math:
+    sigil: =
+  currency:
+    sigil: $
+    targets:
+    - usd
+    - aud
+    - btc
+    - php
+    - eth
+search_engines:
+  Google:
+    query: https://www.google.com/search?q={q}
+    icon: 􀐋
+    shortcut: g
+  DuckDuckGo:
+    query: https://duckduckgo.com/?q={q}
+    shortcut: ddg
+  YouTube:
+    query: https://www.youtube.com/results?search_query={q}
+    shortcut: yt
+  Wikipedia:
+    query: https://en.wikipedia.org/wiki/Special:Search?search={q}
+    shortcut: w
+  GitHub:
+    query: https://github.com/search?q={q}
+    shortcut: gh
+  Stack Overflow:
+    query: https://stackoverflow.com/search?q={q}
+    shortcut: so
+  Reddit:
+    query: https://www.reddit.com/search/?q={q}
+    shortcut: r
+  Maps:
+    query: https://www.google.com/maps/search/{q}
+    shortcut: map
+  IMDb:
+    query: https://www.imdb.com/find/?q={q}
+    shortcut: imdb
+stats:
+  interval: 1.0

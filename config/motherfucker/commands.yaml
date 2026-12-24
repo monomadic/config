@@ -1,0 +1,190 @@
+Tracks:
+  launch: open -R '/Users/nom/Library/Mobile Documents/com~apple~CloudDocs/Music/Tracks'
+
+'Volume: mute':
+  launch: osascript -e 'set volume with output muted'
+  icon: '􀊣 '
+
+System:
+  launch: open -a ScreenSaverEngine
+  commands:
+    lock: open -a ScreenSaverEngine
+    shutdown: osascript -e 'tell app "System Events" to shut down'
+
+Config:
+  launch: open ~/.config
+  commands:
+    motherfucker: /Users/nom/.local/bin/kitty-launch --cwd ~/.config/motherfucker -- /bin/zsh -lc 'exec hx -- ~/.config/motherfucker/config.yaml ~/.config/motherfucker/commands.yaml'
+    switchblade: /Users/nom/.local/bin/kitty-launch --cwd ~/.config/switchblade -- /bin/zsh -lc 'exec hx -- ~/.config/switchblade/switchblade.toml'
+
+Motherfucker:
+  launch: ''
+  commands:
+    Reload: launchctl kickstart -k gui/$UID/com.nom.motherfucker
+    Settings: /Users/nom/.local/bin/kitty-launch --cwd /Users/nom/.config/motherfucker -- /bin/zsh -lc 'exec hx -- ~/.config/motherfucker/config.yaml ~/.config/motherfucker/commands.yaml'
+    Update: kitty-launch --float --hold-on-fail --interactive -- update motherfucker
+
+ChordPro:
+  launch: /Users/nom/.local/bin/kitty-launch --os-window -- /Users/nom/.local/bin/chordpro-tui '/Users/nom/Library/Mobile Documents/com~apple~CloudDocs/Music/Tablature/ChordPro'
+
+ChordPro-Live:
+  launch: open -a ChordProLive --args ~/Library/Mobile\ Documents/com\~apple\~CloudDocs/Music/Tablature/ChordPro
+  commands:
+    Update: kitty-launch --float --hold-on-fail --interactive -- update abner
+    Open Library: open -a ChordProLive --args ~/Library/Mobile\ Documents/com\~apple\~CloudDocs/Music/Tablature/ChordPro
+
+Copy Phone Number:
+  launch: echo 09603111806 | pbcopy
+
+Yazi - plugins/action-menu.yml:
+  launch: kitty-launch --dismiss --cwd ~/config/config/yazi/plugins/action-menu.yazi -- hx items.lua
+
+M4:
+  launch: open -j smb://m4.local/Tower
+  commands:
+    Mount Tower: open -j smb://m4.local/Tower
+    Installers: open -j smb://m4.local/Tower/Installers
+    Mount Jobs: /Users/nom/.local/bin/kitty-launch -- open -j -g smb://m4.local/jobs & yazi /Volumes/jobs
+    Open Jobs (Yazi): /Users/nom/.local/bin/kitty-launch -- open -j -g smb://m4.local/jobs ; yazi /Volumes/jobs
+
+Trax:
+  commands:
+    Build: kitty-launch --float --hold-on-fail --interactive -- /Users/nom/src/trax/scripts/bundle.sh --install --open
+
+TrakJakk:
+  commands:
+    Update: kitty-launch --float --hold-on-fail --interactive -- update trakjacker
+
+Abner:
+  commands:
+    Update: kitty-launch --float --hold-on-fail --interactive -- update abner
+    Update with Plugins: kitty-launch --float --hold-on-fail --interactive -- update abner_with_plugins
+    Build: kitty-launch --float --hold-on-fail --interactive -- cd /Users/nom/src/abner/ && sync && ./packaging/build-app.sh --with-plugins --install --open
+
+SwitchBlade:
+  commands:
+    Debug: open -a Switchblade --args --debug --fast-fullscreen
+    Open ~/Movies/Porn/Downloads: open -a Switchblade ~/Movies/Porn/Downloads --args --fast-fullscreen
+    Open ~/Movies/Porn/Downloads (Debug): open -a Switchblade ~/Movies/Porn/Downloads --args --debug --fast-fullscreen
+    Run (Debug, Local Settings): open -a Switchblade --debug --args --fast-fullscreen
+    Run (Debug, Default Settings): open -a Switchblade --debug --args --fast-fullscreen
+    Run (Debug, No Settings): open -a Switchblade --debug --args --fast-fullscreen --no-config
+    fd-media: fd-media | switchblade --fast-fullscreen
+    Open /Volumes/*/Movies/Porn: open -a Switchblade --args --fast-fullscreen /Volumes/*/Movies/Porn
+    Open Sorted Local: $HOME/.local/bin/fd-media --sort-created . ~/Movies/Porn/Downloads | $HOME/.local/bin/switchblade --fast-fullscreen
+    Open Sorted All: $HOME/.local/bin/fd-media --sort-created | $HOME/.local/bin/switchblade --fast-fullscreen
+    Open Tower (index): cat /Volumes/Tower/Movies/Porn/.index | $HOME/.local/bin/switchblade --fast-fullscreen
+    Open Tower (live): $HOME/.local/bin/switchblade --fast-fullscreen /Volumes/Tower/Movies/Porn/Downloads
+    Settings (Local): kitty-launch --cwd $HOME/.config/switchblade -- hx switchblade.toml
+    Settings (Default): kitty-launch --cwd $HOME/src/switchblade -- hx switchblade.toml
+    Build: kitty-launch --float --hold-on-fail --interactive -- cd /Users/nom/src/switchblade/ && sync && ./packaging/build-app.sh --install --open
+    Update: kitty-launch --float --hold-on-fail --interactive -- update switchblade
+  icon: '􂶯 '
+
+System Settings:
+  commands:
+    displays: open 'x-apple.systempreferences:com.apple.preference.displays'
+    keyboard: open 'x-apple.systempreferences:com.apple.Keyboard-Settings.extension'
+    wallpaper: open 'x-apple.systempreferences:com.apple.Wallpaper-Settings.extension'
+    wifi: open 'x-apple.systempreferences:com.apple.wifi-settings-extension'
+    bluetooth: open 'x-apple.systempreferences:com.apple.BluetoothSettings'
+    privacy: open 'x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension'
+    login items: open 'x-apple.systempreferences:com.apple.LoginItems-Settings.extension'
+    disk access: open 'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles'
+  icon: '􀍟 '
+
+Activity Monitor:
+  icon: '􀟪 '
+
+BetterDisplay:
+  icon: '􃒘 '
+
+Brave Browser:
+  icon: '􂘮 '
+
+Davinci Resolve:
+  icon: '􁒖 '
+
+ChatGPT:
+  icon: '􂮢 '
+
+Claude:
+  icon: '􂮢 '
+
+Disk Utility:
+  icon: '􀤂 '
+
+FaceTime:
+  icon: '􀱰 '
+
+Finder:
+  icon: '􀣰 '
+
+Kitty:
+  icon: '􀩼 '
+
+Notes:
+  icon: '􁜾 '
+
+Messages:
+  icon: '􂄹 '
+
+Remote Desktop:
+  icon: '􀢹 '
+
+Signal:
+  icon: '􂄹 '
+
+Telegram:
+  icon: '􀈡 '
+
+VirtualDJ:
+  icon: '􀢸 '
+
+iPhone Mirroring:
+  icon: 􀟞
+
+Shortcuts:
+  icon: '􀐟 '
+
+SF Symbols:
+  icon: '􂺷 '
+
+'Motherfucker: restart':
+  icon: '􀼵 '
+
+Topaz Video:
+  icon: '􃖦 '
+
+'*Config*':
+  icon: '􀍟 '
+
+displays:
+  icon: '􀢹 '
+
+keyboard:
+  icon: '􀇳 '
+
+wallpaper:
+  icon: '􀵪 '
+
+wifi:
+  icon: '􀙇 '
+
+bluetooth:
+  icon: ' 󰂯'
+
+privacy:
+  icon: '􃇞 '
+
+login items:
+  icon: '􁎕 '
+
+disk access:
+  icon: '􁘥 '
+
+lock:
+  icon: '􀎠 '
+
+shutdown:
+  icon: '􀆨 '

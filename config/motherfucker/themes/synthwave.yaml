@@ -1,0 +1,15 @@
+style:
+  panel_background: '#44145F'
+  panel_opacity: 0.3
+  item_foreground_highlight: '#03EDF9'
+  selected_item_foreground_highlight: '#03EDF9'
+  icon_foreground: '#03EDF9'
+  selected_item_background: '#34294F'
+  selected_item_opacity: 0.9
+  selected_item_border: '#FF7EDB'
+  selected_item_border_width: 2
+  item_info_foreground: '#03EDF9'
+  item_info_background: '#34294F'
+  running_dot: '#FF7EDB'
+  cpu_alert: '#FF8B39'
+  cpu_alert_background: '#3B2340'

@@ -136,6 +136,7 @@ done
 # link_tree config/crush "$HOME/.config/crush"
 # link_tree config/dprint "$HOME/.config/dprint"
 # link_tree config/elio "$HOME/Library/Application Support/elio"
-link_file config/motherfucker/config.toml "$HOME/.config/motherfucker/config.toml"
+link_file config/motherfucker/config.yaml "$HOME/.config/motherfucker/config.yaml"
+link_file config/motherfucker/commands.yaml "$HOME/.config/motherfucker/commands.yaml"
 link_tree config/motherfucker/themes "$HOME/.config/motherfucker/themes"
 # link_tree config/rclone "$HOME/.config/rclone"
