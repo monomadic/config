@@ -250,7 +250,7 @@ installer_comment() {
 # Prints "<state>\t<reason>", state being one of: update, missing, ok, installed.
 status_of() {
   local name="$1" installer="$2" artifact="$3"
-  local repo src vendor hit ahead commit_epoch
+  local repo src vendor hit ahead commit_epoch built
 
   # A symlink into this repo is Dotter's, not an install.
   if [[ ! -e "$artifact" || ( -L "$artifact" && "${artifact:A}" == "$DOTFILES_DIR"/* ) ]]; then
@@ -273,10 +273,19 @@ status_of() {
       print -r -- $'update\tupstream is '"$ahead commit(s) ahead"
       return
     fi
-    commit_epoch="$(git -C "$src" log -1 --format=%ct 2>/dev/null || echo 0)"
-    if (( commit_epoch > $(stat -f %m "$artifact") )); then
-      print -r -- $'update\tinstall predates the checked-out commit'
-      return
+    # The installer's record of the commit it built; without one, dates.
+    built="$INSTALL_STATE_DIR/$repo.commit"
+    if [[ -s "$built" ]]; then
+      if [[ "$(<"$built")" != "$(git -C "$src" rev-parse HEAD 2>/dev/null)" ]]; then
+        print -r -- $'update\tinstall was built from another commit ('"${$(<"$built")[1,7]}"')'
+        return
+      fi
+    else
+      commit_epoch="$(git -C "$src" log -1 --format=%ct 2>/dev/null || echo 0)"
+      if (( commit_epoch > $(stat -f %m "$artifact") )); then
+        print -r -- $'update\tinstall predates the checked-out commit'
+        return
+      fi
     fi
     print -r -- $'ok\tup to date with '"$(git -C "$src" rev-parse --abbrev-ref '@{upstream}' 2>/dev/null || echo HEAD)"
     return

@@ -104,7 +104,9 @@ those clone into `$SRC_PATH` (`~/src` by default, exported from
 `config/zsh/zshenv.zsh`). Their installers share one driver,
 `scripts/install/lib/git-source-install.sh`, which on every run fetches,
 fast-forwards **only** when upstream is strictly ahead, and rebuilds only when
-the tree moved or the binary predates the checked-out commit. A dirty tree or a
+the tree moved or the binary was not built from the checked-out commit (the
+driver records the built commit in `~/.local/state/fzf-app-store/<name>.commit`,
+which `update` reads too; dates are only the fallback when there is no record). A dirty tree or a
 local commit upstream doesn't have is never clobbered — it warns and builds what
 is checked out. `FORCE=1` rebuilds regardless.
 

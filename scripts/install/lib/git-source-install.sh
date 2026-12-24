@@ -30,6 +30,9 @@ set -euo pipefail
 
 SRC_PATH="${SRC_PATH:-$HOME/src}"
 INSTALL_DIR="${INSTALL_DIR:-$HOME/.local/bin}"
+# Shared with bin/update (bin/lib/install-staleness.zsh): <name>.commit holds
+# the commit the installed build was made from.
+GSI_STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/fzf-app-store"
 
 _gsi_warn() { printf 'Warning: %s\n' "$*" >&2; }
 _gsi_die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
@@ -74,7 +77,8 @@ _gsi_sync() {
   upstream="$(git -C "$src" rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2>/dev/null \
               || echo "origin/$branch")"
   local_rev="$(git -C "$src" rev-parse HEAD)"
-  remote_rev="$(git -C "$src" rev-parse "$upstream" 2>/dev/null || true)"
+  # --verify: a plain rev-parse echoes a name it cannot resolve.
+  remote_rev="$(git -C "$src" rev-parse --verify --quiet "$upstream^{commit}" 2>/dev/null || true)"
 
   if [ -z "$remote_rev" ]; then
     _gsi_warn "${src##*/} has no upstream branch ($upstream); not updating"
@@ -99,14 +103,22 @@ _gsi_sync() {
   echo "$moved"
 }
 
-# The installed binary is stale if it predates the commit that is checked out.
-# Catches the case where the checkout was updated by hand and the installer is
-# only now being run. For an app, $dest is the bundle, whose mtime build-app.sh
-# touches on install.
+# The installed binary is stale if it was built from another commit than the
+# one checked out. Catches the checkout being moved by hand — forwards, or to
+# a branch whose tip is *older* than the install, which no timestamp shows.
+# With no record of the built commit (an install from before the record
+# existed), fall back to dates: stale if it predates the checked-out commit.
+# For an app, $dest is the bundle, whose mtime build-app.sh touches on install.
 _gsi_binary_is_stale() {
-  local src="$1" dest="$2" commit_epoch binary_epoch
+  local src="$1" dest="$2" name="$3" commit_epoch binary_epoch built
 
   [ -x "$dest" ] || return 0
+
+  if [ -s "$GSI_STATE_DIR/$name.commit" ]; then
+    built="$(cat "$GSI_STATE_DIR/$name.commit")"
+    [ "$built" != "$(git -C "$src" rev-parse HEAD 2>/dev/null)" ]
+    return
+  fi
 
   commit_epoch="$(git -C "$src" log -1 --format=%ct 2>/dev/null || echo 0)"
   binary_epoch="$(stat -f %m "$dest" 2>/dev/null || stat -c %Y "$dest" 2>/dev/null || echo 0)"
@@ -188,8 +200,8 @@ git_source_install() {
   elif _gsi_local_changes "$src"; then
     echo "  $name has local changes; building the working tree as $(_gsi_version "$src")"
     rebuild=1
-  elif _gsi_binary_is_stale "$src" "$dest"; then
-    echo "  $binname is older than the checked-out commit"
+  elif _gsi_binary_is_stale "$src" "$dest" "$name"; then
+    echo "  $binname was not built from the checked-out commit"
     rebuild=1
   fi
 
@@ -201,6 +213,14 @@ git_source_install() {
   if [ "$rebuild" = "1" ]; then
     echo "Building $name from $src..."
     _gsi_build "$kind" "$src" "$dest" "$binname"
+    # A build of a tree with local changes is no commit's build: the suffix
+    # matches no HEAD, so it is rebuilt once the tree is clean.
+    mkdir -p "$GSI_STATE_DIR"
+    if _gsi_local_changes "$src"; then
+      echo "$(git -C "$src" rev-parse HEAD)-unstaged" >"$GSI_STATE_DIR/$name.commit"
+    else
+      git -C "$src" rev-parse HEAD >"$GSI_STATE_DIR/$name.commit"
+    fi
     echo "installed: $dest ($(_gsi_version "$src"))"
   else
     echo "$binname is current: $dest"
