@@ -99,6 +99,7 @@ typeset -A about_for=(
   battery-widget             "Menu bar battery meter"
   bin                        "GitHub release binary manager"
   cargo                      "cargo-recursive-clean, for clearing Rust build dirs"
+  chordpro-live              "ChordPro viewer for live performance"
   chordpro-tui               "ChordPro chord chart browser"
   cpu-usage-widget           "Menu bar CPU and GPU load meter"
   dupchk                     "Finds duplicate files by size"
