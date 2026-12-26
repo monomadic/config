@@ -35,7 +35,14 @@ chrome.action.onClicked.addListener(async (tab) => {
     const domain = baseDomain(url.hostname);
     // Everything on the base domain and its subdomains, so cookies set on
     // sibling hosts (api., cdn., accounts.) come along.
-    const cookies = await chrome.cookies.getAll({ domain });
+    // A private window has its own cookie store, and without a storeId
+    // getAll() reads the regular one: a click in a private window would copy
+    // the regular profile's (often logged-out) session instead.
+    const stores = await chrome.cookies.getAllCookieStores();
+    const store = stores.find((s) => s.tabIds.includes(tab.id));
+    const query = store ? { domain, storeId: store.id } : { domain };
+    const cookies = await chrome.cookies.getAll(query);
+    if (!cookies.length) throw new Error(`no cookies for ${domain}`);
     const reply = await chrome.runtime.sendNativeMessage(HOST, { domain, cookies });
     if (!reply || !reply.ok) throw new Error((reply && reply.error) || "no reply from host");
     badge(tab.id, String(reply.count), "#2e7d32");
