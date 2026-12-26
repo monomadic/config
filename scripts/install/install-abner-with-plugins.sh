@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
-# Update the provider checkouts, link every Abner plugin we work on, and
-# install a composed Abner.app.
+# Update the provider checkouts, link every Abner plugin we work on into
+# ~/src/abner/plugins, build each one as a library into ~/.config/abner/plugins
+# (`cargo install-plugins`), and install the plain Abner.app (install-abner.sh),
+# which loads those libraries at launch.
 . "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/git-source-install.sh"
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 if [[ ${1:-} == -h || ${1:-} == --help ]]; then
   printf 'Usage: %s [repo-home]\nDefaults to SRC_PATH or ~/src. FORCE=1 rebuilds the app.\nNO_RESEARCH=1 leaves out the topaz-kit research adapters.\n' "${0##*/}"
@@ -17,10 +20,6 @@ mkdir -p -- "$repo_home"
 repo_home=$(cd -- "$repo_home" && pwd -P)
 abner="$repo_home/abner"
 plugins="$abner/plugins"
-app=/Applications/Abner.app
-launcher="$app/Contents/MacOS/abner"
-installed_binary="$launcher-bin"
-stamp="$plugins/.launcher/config-install-state"
 
 # "<checkout> <path inside it> <link name in abner/plugins>". Production
 # plugins must be present; a missing one stops the install.
@@ -35,13 +34,18 @@ production=(
   "inpaint-video abner-plugins/inpaint-video inpaint-video"
   "resolve-rs abner-plugins/standard-faster resolve-standard-faster"
   "interpolate-resolve abner-plugins/vt-interpolate vt-interpolate"
+  "skintone crates/abner-skintone skintone"
+  "apple-compressor-rs crates/abner-apple-frc abner-apple-frc"
 )
 # Research adapters in topaz-kit come and go with the research: one that is
 # missing is skipped with a warning. When one is promoted, move its line up.
+# An optional fourth field names data inside the checkout that the plugin's
+# build needs (it may live on an external drive): while it is missing the
+# plugin is skipped with a warning and its installed library is kept.
 research=(
   "topaz-kit probes/astra-abner-adapter astra-research"
   "topaz-kit probes/minimax-remover-abner-adapter minimax-remover-research"
-  "topaz-kit probes/precise-abner-adapter precise26-research"
+  "topaz-kit probes/precise-abner-adapter precise26-research local/hyperion25-mlx-runtime"
   "topaz-kit probes/remove-v2-abner-adapter remove-v2-research"
   "topaz-kit probes/spot-healing-abner-adapter spot-healing-research"
   "topaz-kit probes/seedvr2-abner-adapter seedvr2-research"
@@ -99,6 +103,8 @@ link_plugin() {
   fi
 }
 
+# Abner first: the plugins are built against the processor API of the
+# checkout the app is then built from.
 checkout abner
 if [[ -L "$plugins" || -e "$plugins/.git" || -L "$plugins/.git" ]]; then
   backup=$(mktemp -d "$repo_home/abner-plugins-backup.XXXXXX")
@@ -111,29 +117,10 @@ fi
 _gsi_sync "$abner" >/dev/null
 mkdir -p -- "$plugins"
 
-# Only skip an absent volume. A missing checkout on a mounted disk
-# should still report an error. Keep the links for the next connected run.
-offline=()
-for repo in topaz-rs topaz-kit; do
-  [[ -L "$repo_home/$repo" ]] || continue
-  target=$(readlink "$repo_home/$repo")
-  [[ $target == /Volumes/*/* ]] || continue
-  volume=${target#/Volumes/}
-  volume=/Volumes/${volume%%/*}
-  if [[ ! -d "$volume" ]]; then
-    _gsi_warn "Skipping $repo plugins because $volume is not mounted"
-    offline+=("$repo")
-  fi
-done
-is_offline() {
-  [[ " ${offline[*]-} " == *" $1 "* ]]
-}
-
 # Sync each provider once, in the order it first appears.
 providers=()
 for spec in "${production[@]}" ${research[@]+"${research[@]}"}; do
   read -r repo _ _ <<< "$spec"
-  is_offline "$repo" && continue
   [[ " ${providers[*]-} " == *" $repo "* ]] || providers+=("$repo")
 done
 failed=0
@@ -148,7 +135,6 @@ done
 linked=()
 for spec in "${production[@]}"; do
   read -r repo path name <<< "$spec"
-  is_offline "$repo" && continue
   if link_plugin "$repo_home/$repo/$path" "$name"; then
     linked+=("$name")
   else
@@ -156,9 +142,15 @@ for spec in "${production[@]}"; do
     failed=1
   fi
 done
+held=()
 for spec in ${research[@]+"${research[@]}"}; do
-  read -r repo path name <<< "$spec"
-  is_offline "$repo" && continue
+  read -r repo path name needs <<< "$spec"
+  if [[ -n ${needs:-} && ! -e "$repo_home/$repo/$needs" ]]; then
+    _gsi_warn "skipping $name: $repo/$needs is missing; keeping its installed library"
+    [[ -L "$plugins/$name" ]] && rm -- "$plugins/$name"
+    held+=("$name")
+    continue
+  fi
   if [[ -f "$repo_home/$repo/$path/Cargo.toml" ]] && link_plugin "$repo_home/$repo/$path" "$name"; then
     linked+=("$name")
   else
@@ -173,10 +165,6 @@ fi
 # (an adapter promoted or removed upstream). Remove those.
 for entry in "$plugins"/*; do
   if [[ -L "$entry" && ! -e "$entry" ]]; then
-    target=$(readlink "$entry")
-    for repo in ${offline[@]+"${offline[@]}"}; do
-      [[ $target == */"$repo"/* ]] && continue 2
-    done
     rm -- "$entry"
     printf 'Removed dangling link %s\n' "$entry"
   fi
@@ -190,59 +178,38 @@ for manifest in "$plugins"/*/Cargo.toml; do
     printf '  Also building local plugin: %s\n' "$name"
 done
 
-# What the installed app was built from: the plugins present, where each link
-# points, every checkout's revision, and the content of any local changes.
-# The same state twice means nothing to rebuild.
-tree_state() {
-  local repo=$1
-  git -C "$repo" rev-parse HEAD
-  if _gsi_local_changes "$repo"; then
-    git -C "$repo" diff HEAD
-    git -C "$repo" ls-files -oz --exclude-standard |
-      (cd "$repo" && xargs -0 stat -f '%N %z %m' 2>/dev/null) || true
-  fi
-}
-dylib_names=${ABNER_DYLIBS-rife-metal}
-build_state=$(
-  printf 'dylibs: %s\n' "$dylib_names"
-  for entry in "$plugins"/*; do
-    [[ -f "$entry/Cargo.toml" ]] && printf '%s -> %s\n' "${entry##*/}" "$(readlink "$entry" || echo .)"
+# Build every linked plugin as a library into ~/.config/abner/plugins. Cargo
+# is incremental, so an unchanged tree is quick. The helper removes the
+# libraries of plugins a full run did not build, so while a plugin is held
+# back the others are named one by one (--dylib) and nothing is pruned.
+command -v cargo >/dev/null 2>&1 || _gsi_die "cargo not found on PATH"
+grep -q '^install-plugins *=' "$abner/.cargo/config.toml" 2>/dev/null ||
+  _gsi_die "$abner has no \`cargo install-plugins\`; update Abner and retry"
+selection=()
+if (( ${#held[@]} )); then
+  for manifest in "$plugins"/*/Cargo.toml; do
+    [[ -f "$manifest" ]] || continue
+    name=${manifest%/Cargo.toml}; name=${name##*/}
+    [[ $name == defaults ]] || selection+=(--dylib "$name")
   done
-  for repo in "$abner" "${providers[@]/#/$repo_home/}"; do
-    printf '%s\n' "${repo##*/}"
-    tree_state "$repo"
-  done | shasum -a 256
-)
-build_state=$(printf '%s' "$build_state" | shasum -a 256 | cut -d' ' -f1)
-for repo in "$abner" "${providers[@]/#/$repo_home/}"; do
-  _gsi_local_changes "$repo" && printf '  %s has local changes; they are part of the build.\n' "${repo##*/}"
-done
-
-rebuild=0
-if [[ ${FORCE:-0} == 1 || ! -x "$launcher" || ! -x "$installed_binary" || ! -f "$stamp" ]]; then
-  rebuild=1
-else
-  installed_hash=$(shasum -a 256 < "$installed_binary")
-  if [[ $(cat "$stamp") != "$build_state $installed_hash" ]]; then
-    rebuild=1
-  fi
+fi
+printf 'Building plugin libraries from %s...\n' "$abner"
+if ! (cd -- "$abner" && ABNER_PLUGINS="$plugins" cargo install-plugins ${selection[@]+"${selection[@]}"}); then
+  _gsi_warn "some plugin libraries failed to build (listed above); installing the app anyway"
+  failed=1
 fi
 
-if (( rebuild )); then
-  command -v cargo >/dev/null 2>&1 || _gsi_die "cargo not found on PATH"
-  [[ -x "$abner/packaging/build-app.sh" ]] || _gsi_die "$abner/packaging/build-app.sh not found"
-  printf 'Building Abner with plugins from %s...\n' "$abner"
-  ABNER_PLUGINS="$plugins" ABNER_DYLIBS="$dylib_names" "$abner/packaging/build-app.sh" --with-plugins --install
-  installed_hash=$(shasum -a 256 < "$installed_binary")
-  mkdir -p -- "${stamp%/*}"
-  stamp_tmp=$(mktemp "$stamp.XXXXXX")
-  printf '%s %s\n' "$build_state" "$installed_hash" > "$stamp_tmp"
-  mv -f -- "$stamp_tmp" "$stamp"
-  printf 'Installed Abner with plugins: %s (%s)\n' "$app" "$(_gsi_version "$abner")"
-else
-  printf 'Abner with plugins is current: %s\n' "$app"
+# install-abner.sh sees no pull of its own here (Abner was synced above), and
+# then only compares dates, which miss a commit made before the last install and
+# pulled after it. The bundle records the commit it was built from: any other
+# one checked out means a rebuild, also after a run that stopped halfway.
+installed_commit=$(/usr/libexec/PlistBuddy -c 'Print :AbnerGitHash' /Applications/Abner.app/Contents/Info.plist 2>/dev/null || true)
+checked_out=$(git -C "$abner" rev-parse --short HEAD)
+if [[ -n "$installed_commit" && "$installed_commit" != "$checked_out" ]]; then
+  printf '  Abner.app was built from %s; %s is checked out\n' "$installed_commit" "$checked_out"
+  export FORCE=1
 fi
 
-mkdir -p -- "$INSTALL_DIR"
-_gsi_app_shim "$INSTALL_DIR/abner" "$launcher"
-printf '  cli shim: %s/abner\n' "$INSTALL_DIR"
+# The plain app, built and installed the way `update abner` does it.
+SRC_PATH="$repo_home" "$script_dir/install-abner.sh" || exit
+exit "$failed"
