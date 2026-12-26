@@ -63,10 +63,16 @@ class OnlyFansIE(InfoExtractor):
         if not self._auth_user_id:
             raise ExtractorError('OnlyFans requires an auth_id cookie from the matching browser session.', expected=True)
 
+    def _browser_spec(self):
+        # Cookies come from the jar file (--cookies), which names no browser.
+        # The User-Agent and x-bc still have to match the browser the session
+        # was copied from: Brave, unless --cookies-from-browser says otherwise.
+        return self.get_param('cookiesfrombrowser') or ('brave',)
+
     def _installed_browser_user_agent(self):
-        spec = self.get_param('cookiesfrombrowser')
+        spec = self._browser_spec()
         hint = 'Set YT_DLP_ONLYFANS_USER_AGENT to the actual browser request header.'
-        if sys.platform != 'darwin' or not spec or spec[0] != 'brave':
+        if sys.platform != 'darwin' or spec[0] != 'brave':
             raise ExtractorError('Automatic User-Agent supports Brave on macOS. ' + hint, expected=True)
         # Brave's macOS bundle version starts with the Chromium major version.
         # Reconstruct the standard reduced UA; custom UA overrides need the env var.
@@ -98,11 +104,7 @@ class OnlyFansIE(InfoExtractor):
             YDLLogger, _find_files, _get_chromium_based_browser_settings,
             _is_path, _newest, _parse_browser_specification,
         )
-        spec = self.get_param('cookiesfrombrowser')
-        if not spec:
-            raise ExtractorError('Automatic x-bc requires --cookies-from-browser brave; '
-                                 'otherwise set YT_DLP_ONLYFANS_X_BC.', expected=True)
-        browser, profile, _, _ = _parse_browser_specification(*spec)
+        browser, profile, _, _ = _parse_browser_specification(*self._browser_spec())
         if browser != 'brave':
             raise ExtractorError('Automatic x-bc currently supports Brave only; '
                                  'set YT_DLP_ONLYFANS_X_BC for another browser.', expected=True)

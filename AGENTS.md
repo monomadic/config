@@ -273,6 +273,18 @@ temp dirs with `CLEANUP_SYNC_SRC/DST`, `CLEANUP_ARCHIVE`, `TOPAZ_APP`,
 `CLEANUP_TOWER_UP=1`, `CLEANUP_USB` (plain folders, or empty for none) — never by answering its prompts with the live paths.
 Rows that would free under 100 MB are hidden (`CLEANUP_FLOOR_MB`), so fixtures of a few bytes need `CLEANUP_FLOOR_MB=0`.
 The main menu's scan runs behind fzf and redraws it over a `--listen` socket in `$CLEANUP_TMP`; `--list` stays synchronous.
+**yt-dlp reads cookies from a jar file, never from the browser.**
+`config/yt-dlp/config` sets `--cookies ~/.cookies/cookies.txt`; the Cookie Jar
+extension (`config/cookie-jar/extension`, loaded unpacked from
+`~/.config/cookie-jar/extension`) fills it when its toolbar button is clicked
+on a logged-in site, through the native host `bin/cookie-jar-host`
+(`scripts/install/install-cookie-jar.sh` registers it; the extension ID is
+pinned by the manifest `key`). The host replaces only the clicked site's
+entries; yt-dlp writes refreshed cookies back on exit. Don't put
+`--cookies-from-browser` back in the config or any script — reading Brave's
+live cookie store is what kept failing. The jar is plain-text sessions, 0600
+in a 0700 directory, and never belongs in the repo.
+
 **Coding agents commit their own work.** `bin/agent-commit-guard` is the Stop
 hook for Claude Code (`config/claude/settings.json`) and Codex
 (`config/codex/hooks.json`): a turn can't end on a dirty tree, and the commit

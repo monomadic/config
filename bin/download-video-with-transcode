@@ -52,7 +52,7 @@ case "$COMMAND" in
 esac
 
 # Base yt-dlp command
-YT_DLP_BASE=(yt-dlp --cookies-from-browser brave --continue --progress --verbose \
+YT_DLP_BASE=(yt-dlp --continue --progress --verbose \
   --retries infinite --fragment-retries infinite --socket-timeout 15)
 
 # Initialize variables for different commands

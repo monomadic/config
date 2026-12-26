@@ -1,5 +1,9 @@
 --continue
---cookies-from-browser brave
+# The jar is filled by the Cookie Jar browser extension ("Copy to jar" on a
+# logged-in site; see bin/cookie-jar-host). yt-dlp writes refreshed cookies
+# back on exit. Don't add --cookies-from-browser here or in scripts: reading
+# the browser's live cookie store is what kept failing.
+--cookies ~/.cookies/cookies.txt
 --retries 5
 --output-na-placeholder ""
 --no-mtime

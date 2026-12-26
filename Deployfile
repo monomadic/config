@@ -107,6 +107,11 @@ link_tree config/mpv "$HOME/.config/mpv"
 link_tree config/virtualdj/Mappers "$HOME/Library/Application Support/VirtualDJ/Mappers"
 link_tree config/virtualdj/Pads "$HOME/Library/Application Support/VirtualDJ/Pads"
 link_file config/yt-dlp/config "$HOME/.config/yt-dlp/config"
+# Cookie Jar extension, loaded unpacked from the deployed path; its native
+# host is bin/cookie-jar-host (scripts/install/install-cookie-jar.sh).
+link_file config/cookie-jar/extension "$HOME/.config/cookie-jar/extension"
+# yt-dlp saves the jar on exit and fails when its directory is missing.
+ensure_dir "$HOME/.cookies"
 link_file config/yt-dlp/plugins/__init__.py "$HOME/.config/yt-dlp/plugins/__init__.py"
 link_file config/yt-dlp/plugins/faphouse/yt_dlp_plugins/extractor/bangbros.py "$HOME/.config/yt-dlp/plugins/faphouse/yt_dlp_plugins/extractor/bangbros.py"
 link_file config/yt-dlp/plugins/faphouse/yt_dlp_plugins/extractor/faphouse.py "$HOME/.config/yt-dlp/plugins/faphouse/yt_dlp_plugins/extractor/faphouse.py"

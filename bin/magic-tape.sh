@@ -36,7 +36,7 @@ function new_subscription ()
   ITEM0=$ITEM;
   echo -e "${Green}Downloading${Yellow}${bold} $FEED...${normal}";
   echo -e "$db\n$ITEM\n$ITEM0\n$FEED\n$fzf_header">$HOME/.cache/magic-tape/history/last_action.txt;
-  yt-dlp --cookies-from-browser $PREF_BROWSER --flat-playlist --playlist-start $ITEM --playlist-end $(($ITEM + $(($LIST_LENGTH - 1)))) -j "https://www.youtube.com$FEED">$HOME/.cache/magic-tape/json/channel_search.json
+  yt-dlp --flat-playlist --playlist-start $ITEM --playlist-end $(($ITEM + $(($LIST_LENGTH - 1)))) -j "https://www.youtube.com$FEED">$HOME/.cache/magic-tape/json/channel_search.json
   echo -e "${Green}Completed${Yellow}${bold} $FEED${normal}";
 
   jq '.channel_id' $HOME/.cache/magic-tape/json/channel_search.json|sed 's/"//g'>$HOME/.cache/magic-tape/search/channels/ids.txt;
@@ -229,7 +229,7 @@ function import_subscriptions()
  if [[ $impsub == "Y" ]] || [[ $impsub == "y" ]];
  then  echo -e "${Green}Downloading subscriptions data...${normal}";
   new_subs=subscriptions_$(date +%F).json;
-  yt-dlp --cookies-from-browser $PREF_BROWSER --flat-playlist -j "https://www.youtube.com/feed/channels">$HOME/.cache/magic-tape/json/$new_subs;
+  yt-dlp --flat-playlist -j "https://www.youtube.com/feed/channels">$HOME/.cache/magic-tape/json/$new_subs;
   echo -e "${Green}Download Complete.${normal}";
   jq '.id' $HOME/.cache/magic-tape/json/$new_subs|sed 's/"//g'>$HOME/.cache/magic-tape/search/channels/channel_ids.txt;
   jq '.title' $HOME/.cache/magic-tape/json/$new_subs|sed 's/"//g'>$HOME/.cache/magic-tape/search/channels/channel_names.txt;
@@ -446,7 +446,7 @@ function get_feed_json ()
  #if statement added to fix json problem. If the problrm re-appears, uncomment the if statement, and comment  following line
  #if [ $db == "f" ]||[ $db == "t" ];then LIST_LENGTH=$(($LIST_LENGTH * 2 ));else LIST_LENGTH="$(grep 'List_Length' $HOME/.config/magic-tape/config.txt|awk '{print $2}')";fi;
  LIST_LENGTH="$(grep 'List_Length' $HOME/.config/magic-tape/config.txt|awk '{print $2}')";
- yt-dlp --cookies-from-browser $PREF_BROWSER --flat-playlist --extractor-args youtubetab:approximate_date --playlist-start $ITEM0 --playlist-end $(($ITEM0 + $(($LIST_LENGTH - 1)))) -j "https://www.youtube.com$FEED">$HOME/.cache/magic-tape/json/video_search.json;
+ yt-dlp --flat-playlist --extractor-args youtubetab:approximate_date --playlist-start $ITEM0 --playlist-end $(($ITEM0 + $(($LIST_LENGTH - 1)))) -j "https://www.youtube.com$FEED">$HOME/.cache/magic-tape/json/video_search.json;
  echo -e "${Green}Completed${Yellow}${bold} $FEED.${normal}";
  #correct back LIST_LENGTH value(fix json problem);
  #if [ $db == "f" ]||[ $db == "t" ];then LIST_LENGTH=$(($LIST_LENGTH / 2 ));fi;
@@ -662,7 +662,7 @@ function select_action ()
    else C=${channel_name// /+};C=${C//\'/%27};
     if [[ "$C" == "null" ]]; then notify-send -t $NOTIF_DELAY "❌ You cannot subscribe to this channel (null)";
     else echo -e "${Green}Downloading data of ${Yellow}${bold}$channel_name${normal}${Green} channel...${normal}";
-     yt-dlp --cookies-from-browser $PREF_BROWSER --flat-playlist --playlist-start 1 --playlist-end 10 -j "https://www.youtube.com/results?search_query="$C"&sp=EgIQAg%253D%253D"|grep "$channel_id">$HOME/.cache/magic-tape/json/channel_search.json;
+     yt-dlp --flat-playlist --playlist-start 1 --playlist-end 10 -j "https://www.youtube.com/results?search_query="$C"&sp=EgIQAg%253D%253D"|grep "$channel_id">$HOME/.cache/magic-tape/json/channel_search.json;
      channel_thumbnail_url="$(jq '.thumbnails[1].url' $HOME/.cache/magic-tape/json/channel_search.json|sed 's/"//g')";
      echo -e "${Green}Dowloading thumbnail of${Yellow}${bold} $channel_name${normal}${Green} channel...${normal}";
      curl -s -o $HOME/.cache/magic-tape/subscriptions/jpg/$channel_id".jpg" "https:""$channel_thumbnail_url";

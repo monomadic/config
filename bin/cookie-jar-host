@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Native-messaging host for the Cookie Jar browser extension.
+
+The extension (config/cookie-jar/extension) sends one message per click:
+{"domain": "example.com", "cookies": [chrome.cookies objects]}. This replaces
+that domain's entries in the jar and leaves every other site's alone.
+
+The jar is a Netscape cookies.txt, which is what `yt-dlp --cookies` reads --
+and rewrites on exit, so a session yt-dlp refreshed stays refreshed.
+
+It holds live login sessions in plain text: the directory is 0700 and the
+file 0600. COOKIE_JAR overrides the path (tests).
+
+Launched by the browser, so with launchd's bare PATH: stdlib only.
+"""
+import json
+import os
+import struct
+import sys
+import tempfile
+
+JAR = os.environ.get('COOKIE_JAR') or os.path.expanduser('~/.cookies/cookies.txt')
+HEADER = '# Netscape HTTP Cookie File\n# Written by cookie-jar-host and yt-dlp. Holds login sessions.\n\n'
+
+
+def read_message():
+    raw = sys.stdin.buffer.read(4)
+    if len(raw) < 4:
+        raise ValueError('no message')
+    (size,) = struct.unpack('=I', raw)
+    return json.loads(sys.stdin.buffer.read(size))
+
+
+def send_message(obj):
+    data = json.dumps(obj).encode()
+    sys.stdout.buffer.write(struct.pack('=I', len(data)) + data)
+    sys.stdout.buffer.flush()
+
+
+def in_domain(cookie_domain, base):
+    host = cookie_domain.lstrip('.').lower()
+    return host == base or host.endswith('.' + base)
+
+
+def line_domain(line):
+    """The domain of a cookie line, or None for comments and blanks."""
+    if line.startswith('#HttpOnly_'):
+        line = line[len('#HttpOnly_'):]
+    elif line.startswith('#') or not line.strip():
+        return None
+    fields = line.rstrip('\n').split('\t')
+    return fields[0] if len(fields) == 7 else None
+
+
+def cookie_line(c):
+    fields = [c.get('domain', ''), c.get('path', '/'), c.get('name', ''), c.get('value', '')]
+    if not fields[0] or any(ch in f for f in fields for ch in '\t\r\n'):
+        return None
+    domain, path, name, value = fields
+    # yt-dlp requires the subdomain flag to agree with the leading dot.
+    subdomains = domain.startswith('.')
+    expiry = 0 if c.get('session') else int(c.get('expirationDate') or 0)
+    prefix = '#HttpOnly_' if c.get('httpOnly') else ''
+    return '\t'.join([
+        prefix + domain, 'TRUE' if subdomains else 'FALSE', path,
+        'TRUE' if c.get('secure') else 'FALSE', str(expiry), name, value,
+    ]) + '\n'
+
+
+def update_jar(base, cookies):
+    base = base.lstrip('.').lower()
+    if not base or '/' in base or any(ch.isspace() for ch in base):
+        raise ValueError('bad domain')
+    kept = []
+    try:
+        with open(JAR, encoding='utf-8') as f:
+            for line in f:
+                domain = line_domain(line)
+                if domain is not None and not in_domain(domain, base):
+                    kept.append(line if line.endswith('\n') else line + '\n')
+    except FileNotFoundError:
+        pass
+    # Only cookies of the domain that was asked for: a message can't plant
+    # entries for another site.
+    new = [l for l in (cookie_line(c) for c in cookies if in_domain(c.get('domain', ''), base)) if l]
+
+    jar_dir = os.path.dirname(JAR)
+    os.makedirs(jar_dir, mode=0o700, exist_ok=True)
+    os.chmod(jar_dir, 0o700)
+    fd, tmp = tempfile.mkstemp(dir=jar_dir, prefix='.cookies-')  # 0600
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            f.write(HEADER)
+            f.writelines(kept)
+            f.writelines(new)
+        os.replace(tmp, JAR)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+    return len(new)
+
+
+def main():
+    try:
+        msg = read_message()
+        count = update_jar(msg['domain'], msg.get('cookies') or [])
+        send_message({'ok': True, 'count': count, 'path': JAR})
+    except Exception as err:  # the extension shows this on the button
+        send_message({'ok': False, 'error': f'{type(err).__name__}: {err}'})
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

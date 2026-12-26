@@ -4,7 +4,6 @@ function sb-search() {
 
 function yt-avc-format-filename() {
   yt-dlp -f 'bestvideo[vcodec^=avc1]+bestaudio[acodec^=aac]/bestvideo[vcodec^=avc1]+bestaudio/best' \
-    --cookies-from-browser brave \
     --merge-output-format mp4 \
     --output '[%(uploader)s] %(title)s.%(ext)s' \
     --embed-metadata \

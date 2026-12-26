@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Cookie Jar",
+  "version": "1.0",
+  "description": "Copy the current site's cookies into ~/.cookies/cookies.txt for yt-dlp.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAlXKKYaRFIOIiEDtCjNv2CdAMJG68ehteTKUF3Jbf3CEQAaHhdRPYmpcuPmfOMgP6wv72KYwJgx3KXN6gqIwWnF7AEua9KOAWShjoPzKHVMRzwgNAHQOXwEyiCAfMVuO4wVArnlBsa6waIDbXYzo70BTm10bZZxg540Tnd107TWxLjdZxT/pMMZYEpUeqhMHdR8MLdPom8oxKDd+n+5ZFphFcyh1MEJOivtDBIYQeMJpwG49hU1qajCa59YMKWTPvR96nY9rKSENFXVFCx1OgUu7n3F3crgxYcxJOv3BTKopehXTTRXrx+tIZItgiU//nFi6p+1dPin76ZQhcEpHI9QIDAQAB",
+  "permissions": ["cookies", "nativeMessaging", "activeTab"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Copy to jar" }
+}

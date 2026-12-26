@@ -132,7 +132,6 @@ done
 
 typeset -a YTDL_BASE=(
   yt-dlp
-  --cookies-from-browser brave
   --continue --progress
   --retries infinite --fragment-retries infinite --socket-timeout 15
 )

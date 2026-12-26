@@ -3,7 +3,6 @@
 local url="$1"
 local filename="$2"
 local format='bestvideo[vcodec^=avc1]+bestaudio[acodec^=aac]/bestvideo[vcodec^=avc1]+bestaudio/best'
-local browser='brave'
 local output_format='mp4'
 
 # Function to display usage information
@@ -11,7 +10,6 @@ usage() {
   echo "Usage: $0 <url> <filename> [options]"
   echo "Options:"
   echo "  -f, --format <format>    Specify video format (default: $format)"
-  echo "  -b, --browser <browser>  Specify browser for cookies (default: $browser)"
   echo "  -o, --output <format>    Specify output format (default: $output_format)"
   echo "  -h, --help               Display this help message"
 }
@@ -21,10 +19,6 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
   -f | --format)
     format="$2"
-    shift 2
-    ;;
-  -b | --browser)
-    browser="$2"
     shift 2
     ;;
   -o | --output)
@@ -75,7 +69,6 @@ if yt-dlp -v \
   --continue \
   --output "$filename" \
   --format "$format" \
-  --cookies-from-browser "$browser" \
   --merge-output-format "$output_format" \
   --embed-metadata \
   "$url"; then
