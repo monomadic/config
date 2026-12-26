@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Fail-closed checks used by cleanup. No media or checkout deletion here."""
+import fcntl
 import os
 from pathlib import Path
 import subprocess
@@ -105,6 +106,80 @@ def cargo_target(target):
         raise ValueError('cannot inspect cargo project Git metadata')
 
 
+def cargo_profiles(target):
+    """target/<profile> and target/<triple>/<profile>."""
+    for pattern in ('*/.cargo-lock', '*/*/.cargo-lock'):
+        for lock in sorted(Path(target).glob(pattern)):
+            if not lock.parent.is_symlink() and not lock.parent.parent.is_symlink():
+                yield lock.parent
+
+
+def stale_objects(profile):
+    """Object files left by superseded builds, and the bytes deleting them frees.
+
+    macOS debug info stays in the .o files (crate-hash.unit.build.rcgu.o), and
+    each incremental rebuild gets a new build id, so nothing ever overwrites
+    the old set. Builds never read them back; only the newest set of each crate
+    is of use, for the line numbers of the binary linked from it. Unchanged
+    units are hard links to earlier files, so a build's age is that of its
+    newest file, and an inode is freed only when every link to it goes.
+    """
+    builds = {}
+    for folder in ('deps', 'examples'):
+        try:
+            entries = list(os.scandir(profile / folder))
+        except FileNotFoundError:
+            continue
+        for entry in entries:
+            parts = entry.name.split('.')
+            if len(parts) < 4 or parts[-2:] != ['rcgu', 'o'] or not entry.is_file(follow_symlinks=False):
+                continue
+            try:
+                info = entry.stat(follow_symlinks=False)
+            except FileNotFoundError:
+                continue
+            builds.setdefault((folder, parts[0]), {}).setdefault(parts[-3], []).append((entry.path, info))
+    paths, links = [], {}
+    for generations in builds.values():
+        age = {name: max(info.st_mtime_ns for _, info in files) for name, files in generations.items()}
+        newest = max(age.values())
+        for name, files in generations.items():
+            if age[name] == newest:
+                continue
+            for path, info in files:
+                paths.append(path)
+                links.setdefault(info.st_ino, [0, info])[0] += 1
+    return paths, sum(info.st_blocks * 512 for count, info in links.values() if count >= info.st_nlink)
+
+
+def cargo_objects(target, clean=False):
+    """Bytes the stale objects of a target dir hold; with clean, delete them."""
+    if clean:
+        cargo_target(target)
+    total = 0
+    for profile in cargo_profiles(target):
+        locks = []
+        try:
+            if clean:
+                # Cargo holds these for a whole build. Holding them here keeps
+                # a build from starting while its objects are being removed.
+                for path in sorted(profile.glob('.cargo*lock')):
+                    lock = path.open('rb')
+                    locks.append(lock)
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            paths, size = stale_objects(profile)
+            if clean:
+                for path in paths:
+                    os.unlink(path)
+            total += size
+        except BlockingIOError:
+            print(f'kept {profile}: a build is running there', file=sys.stderr)
+        finally:
+            for lock in locks:
+                lock.close()
+    return total
+
+
 def move_worktree(repo, wt):
     check(wt, worktree=True)
     common = git(repo, 'rev-parse', '--path-format=absolute', '--git-common-dir')
@@ -135,6 +210,11 @@ if __name__ == '__main__':
             print(check(*args))
         elif action == 'cargo':
             cargo_target(*args)
+        elif action == 'objects':
+            for target in args:
+                print(f'{cargo_objects(target) // 1024}\t{target}')
+        elif action == 'clean-objects':
+            print(cargo_objects(*args, clean=True) // 1024)
         elif action == 'worktree':
             move_worktree(*args)
         elif action == 'verify':

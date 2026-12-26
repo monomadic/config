@@ -1,5 +1,7 @@
 """Disposable integration fixtures for cleanup's data-loss guards."""
+import fcntl
 import importlib.util
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -148,6 +150,37 @@ class SafetyTests(unittest.TestCase):
         alias.symlink_to(self.repo, target_is_directory=True)
         with self.assertRaises(ValueError):
             safety.cargo_target(alias / 'target')
+
+    def test_cargo_objects_keep_the_newest_build_and_yield_to_cargo(self):
+        target = self.repo / 'target'
+        deps = target / 'debug/deps'
+        deps.mkdir(parents=True)
+        (target / 'CACHEDIR.TAG').write_text('created by cargo')
+        lock = target / 'debug/.cargo-lock'
+        lock.touch()
+
+        def add(name, when):
+            (deps / name).write_bytes(b'x' * 8192)
+            os.utime(deps / name, (when, when))
+
+        add('app-1.a.old.rcgu.o', 100)
+        add('app-1.b.old.rcgu.o', 100)
+        add('app-1.a.new.rcgu.o', 200)
+        # An unchanged unit is a link to the earlier build's file.
+        os.link(deps / 'app-1.b.old.rcgu.o', deps / 'app-1.b.new.rcgu.o')
+        add('lib-2.a.only.rcgu.o', 50)
+        add('app-1', 10)
+        add('libapp-1.rlib', 10)
+        before = {p.name for p in deps.iterdir()}
+        self.assertEqual(safety.cargo_objects(target), 8192)
+        with lock.open() as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            self.assertEqual(safety.cargo_objects(target, clean=True), 0)
+        self.assertEqual({p.name for p in deps.iterdir()}, before)
+        self.assertEqual(safety.cargo_objects(target, clean=True), 8192)
+        self.assertEqual(before - {p.name for p in deps.iterdir()},
+                         {'app-1.a.old.rcgu.o', 'app-1.b.old.rcgu.o'})
+        self.assertEqual(safety.cargo_objects(target), 0)
 
     def test_copy_equal_size_collision_and_symlinks(self):
         a, b = self.root / 'a', self.root / 'b'

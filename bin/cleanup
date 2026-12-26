@@ -29,7 +29,8 @@
 #                       from tracked files and verified offload actions.
 #   Large files ▸       files over 250M in ~/Movies ~/Music ~/Downloads ~/Pictures
 #   ~/src ▸             repos (dirty / unpushed work flagged), worktrees, cargo
-#                       target dirs, and big folders inside a repo that git
+#                       target dirs (or just the object files old builds
+#                       left in them), and big folders inside a repo that git
 #                       doesn't track — those can move to the Tower or an
 #                       external drive, with a symlink left in their place.
 #                       target dirs, and directories that aren't git at all
@@ -627,6 +628,13 @@ scan_cargo() {
     row $kb - cargo $dir - cargo s $REPLY
   done
   row $total - cargo-all - - cargo s "ALL $#targets cargo target dirs"
+  # Part of the rows above: what can go without a rebuild.
+  python3 $dotfiles/bin/lib/cleanup-safety.py objects $targets |
+  while IFS=$'\t' read -r kb dir; do
+    (( kb > 0 )) || continue
+    tilde ${dir:h}
+    row $kb - cargo-objects $dir - cargo s "$REPLY  ${dim}leftover object files · no rebuild${o}"
+  done
 }
 
 # Big folders inside a repo that git doesn't track at all: datasets, model
@@ -1587,6 +1595,11 @@ run() {
         rm -rf -- $t
       done
       ;;
+    cargo-objects)
+      what="leftover objects in ${a1:h:t}/target"
+      [[ -d $a1 ]] || { before=0; msg="$what: already gone"; print -r -- $msg; dropped $kind $a1; return }
+      before=$(python3 $dotfiles/bin/lib/cleanup-safety.py clean-objects $a1) || fail "kept $a1"
+      ;;
     tool)
       what=$a1
       kb_of $a2; before=$REPLY
@@ -1613,10 +1626,11 @@ run() {
   case $kind in
     sync)      # local files changed, so every target's counts are stale
                local t; usb_drives; for t in tower $reply; do dropped sync $t - ''; done ;;
-    worktree)  dropped cargo $a2/ ;;   # build dirs that went with it
-    orphan)    dropped cargo $a1/ ;;
-    cargo-all) dropped cargo '' ;;
-    repo)      dropped cargo $a1/; dropped worktree $a1 ;;
+    worktree)  dropped cargo $a2/; dropped cargo-objects $a2/ ;;   # build dirs that went with it
+    orphan)    dropped cargo $a1/; dropped cargo-objects $a1/ ;;
+    cargo)     dropped cargo-objects $a1 ;;
+    cargo-all) dropped cargo ''; dropped cargo-objects '' ;;
+    repo)      dropped cargo $a1/; dropped cargo-objects $a1/; dropped worktree $a1 ;;
   esac
 
   if [[ -z $before ]]; then
@@ -1635,7 +1649,7 @@ run() {
 # filtered list.
 run_all() {
   local kind a1 a2 rest total=0 n=0
-  local -a rows=(${(f)"$(grep -E $'^(brew|cargo|tool|dir|tcache|ytdlp)\t' $1)"})
+  local -a rows=(${(f)"$(grep -E $'^(brew|cargo-objects|cargo|tool|dir|tcache|ytdlp)\t' $1)"})
   (( $#rows )) || { print -r -- 'nothing here that cleans without questions' > $CLEANUP_TMP/last; return }
   print -l -- $rows | cut -f4-
   print
@@ -1745,6 +1759,9 @@ advice() {
     orphan)
       print c
       print -r -- 'A worktree directory that no repo knows about any more (the repo was probably moved). Cleanup refuses automatic removal; review its files and Git metadata manually.' ;;
+    cargo-objects)
+      print s
+      print -r -- 'Object files that earlier debug builds left in target/. On macOS each rebuild of a crate writes a new set and nothing removes the old ones. The newest set of each crate stays, so nothing recompiles and backtraces keep their line numbers. Skipped while a build is running there.' ;;
     cargo|cargo-all)
       print s
       print -r -- 'Cargo build output. The next cargo build recompiles everything, which for the larger crates takes minutes. Tools installed to ~/.local/bin are separate binaries and keep working; update rebuilds them when needed.' ;;
@@ -2005,7 +2022,7 @@ preview() {
     runtime-model|runtime-location)
       print -r -- $a1
       [[ -d $a1 ]] && listing $a1 ;;
-    cargo|dir|orphan|plain|data|tcache) [[ -d $a1 ]] && listing $a1 ;;
+    cargo|cargo-objects|dir|orphan|plain|data|tcache) [[ -d $a1 ]] && listing $a1 ;;
   esac
 }
 
