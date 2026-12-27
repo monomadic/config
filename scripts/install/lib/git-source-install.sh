@@ -15,13 +15,14 @@
 # Usage:
 #   . "$(dirname "$0")/lib/git-source-install.sh"
 #   git_source_install <name> <repo-url> <cargo|go> [binary-name]
-#   git_source_install <name> <repo-url> app <AppName>
+#   git_source_install <name> <repo-url> app <AppName> [launcher]
 #
 #   git_source_install <name> <repo-url> bundle <installed-executable>
 # The bundle installer defines install_bundle <checkout> for its own build system.
 #
-# The `app` kind is for repos that ship packaging/build-app.sh: the install is
-# /Applications/<AppName>.app, built and copied there by that script, and
+# The `app` kind prefers the checkout's cargo bundle alias and falls back to
+# packaging/build-app.sh. The install is
+# /Applications/<AppName>.app, and
 # ~/.local/bin/<name> becomes a two-line shim into the bundle's launcher so the
 # absolute paths in GUI-launched config keep working. Not a symlink — the
 # launcher finds its real binary from its own path.
@@ -108,7 +109,7 @@ _gsi_sync() {
 # a branch whose tip is *older* than the install, which no timestamp shows.
 # With no record of the built commit (an install from before the record
 # existed), fall back to dates: stale if it predates the checked-out commit.
-# For an app, $dest is the bundle, whose mtime build-app.sh touches on install.
+# For an app, $dest is the bundle, whose mtime changes on install.
 _gsi_binary_is_stale() {
   local src="$1" dest="$2" name="$3" commit_epoch binary_epoch built
 
@@ -145,8 +146,19 @@ _gsi_build() {
       ;;
     app)
       command -v cargo >/dev/null 2>&1 || _gsi_die "cargo not found on PATH"
-      [ -x "$src/packaging/build-app.sh" ] || _gsi_die "$src/packaging/build-app.sh not found"
-      "$src/packaging/build-app.sh" --install
+      # Check after syncing. A global cargo-bundle may lack --install.
+      if [ -f "$src/.cargo/config.toml" ] && awk '
+        /^[[:space:]]*\[/ { aliases = ($1 == "[alias]") }
+        aliases && /^[[:space:]]*bundle[[:space:]]*=/ { found = 1 }
+        END { exit !found }
+      ' "$src/.cargo/config.toml"; then
+        ( cd "$src" && cargo bundle --install ) || return 1
+      elif [ -x "$src/packaging/build-app.sh" ]; then
+        "$src/packaging/build-app.sh" --install || return 1
+      else
+        _gsi_die "$src has no bundle alias or packaging/build-app.sh"
+      fi
+      [ -x "$dest/Contents/MacOS/$binname" ] || _gsi_die "missing app launcher: $binname"
       ;;
     *)
       _gsi_die "unknown build kind: $kind"
@@ -169,9 +181,9 @@ git_source_install() {
   local rebuild=0
 
   if [ "$kind" = app ]; then
-    [ -n "${4:-}" ] || _gsi_die "app installs need the bundle name: git_source_install $name <url> app <AppName>"
+    [ -n "${4:-}" ] || _gsi_die "app installs need the bundle name: git_source_install $name <url> app <AppName> [launcher]"
     dest="/Applications/$4.app"
-    binname="$4.app"
+    binname="${5:-$name}"
   elif [ "$kind" = bundle ]; then
     dest="${4:?bundle installs need the installed executable path}"
     binname="${dest##*/}"
@@ -228,7 +240,7 @@ git_source_install() {
 
   # Rewritten every run: cheap, and it repairs a shim deleted by hand.
   if [ "$kind" = app ]; then
-    _gsi_app_shim "$INSTALL_DIR/$name" "$dest/Contents/MacOS/$name"
+    _gsi_app_shim "$INSTALL_DIR/$name" "$dest/Contents/MacOS/$binname"
     echo "  cli shim: $INSTALL_DIR/$name"
   fi
 }

@@ -98,6 +98,7 @@ typeset -A about_for=(
   abner                      "A/B comparison player for videos"
   battery-widget             "Menu bar battery meter"
   bin                        "GitHub release binary manager"
+  bonbon                     "Keyboard-driven file browser"
   cargo                      "cargo-recursive-clean, for clearing Rust build dirs"
   chordpro-live              "ChordPro viewer for live performance"
   chordpro-tui               "ChordPro chord chart browser"

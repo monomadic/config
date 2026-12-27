@@ -111,8 +111,10 @@ local commit upstream doesn't have is never clobbered — it warns and builds wh
 is checked out. `FORCE=1` rebuilds regardless.
 
 Adding another is three lines: source the driver and call
-`git_source_install <name> <url> <cargo|go>`. Repos that ship
-`packaging/build-app.sh` (switchblade, abner) use `app <AppName>` instead: the
+`git_source_install <name> <url> <cargo|go>`. For Switchblade, Abner and Bonbon use
+`app <AppName> [launcher]`. The driver prefers the checkout's `cargo bundle --install`
+alias and falls back to `packaging/build-app.sh --install` when absent. The launcher
+defaults to the repo name. For these apps the
 install is `/Applications/<AppName>.app`, built by that script, and
 `~/.local/bin/<name>` is a shim into the bundle's launcher.
 
