@@ -79,6 +79,7 @@ space = "quickview"  # internal preview; Esc or Space closes, arrows browse
 enter = "cinema"
 t = "timer"  # auto advance
 a = "exec 'open -a Abner {path}'"
+v = "exec 'open -a Bonbon {path}'"
 z = "cycle_fill_mode"
 "cmd+c" = "copy_path"
 "cmd+u" = "open_parent"  # re-ingest from the selected clip's parent dir
