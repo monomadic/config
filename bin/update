@@ -61,7 +61,6 @@ USAGE
 
 # Where each installer leaves its result, when that isn't ~/.local/bin/<name>.
 typeset -A artifact_for=(
-  trakjacker         "/Applications/trakjakk.app/Contents/MacOS/trakjak"
   trax               "$HOME/Applications/Trax.app/Contents/MacOS/trax"
   bin                "$BIN_DIR/bin"
   cargo              "$HOME/.cargo/bin/cargo-recursive-clean"
@@ -99,6 +98,7 @@ typeset -A about_for=(
   battery-widget             "Menu bar battery meter"
   bin                        "GitHub release binary manager"
   bonbon                     "Keyboard-driven file browser"
+  broadlands                 "DJ mixing and playback"
   cargo                      "cargo-recursive-clean, for clearing Rust build dirs"
   chordpro-live              "ChordPro viewer for live performance"
   chordpro-tui               "ChordPro chord chart browser"

@@ -4,7 +4,7 @@
 # Upstream repo, not src/ — the checkout lives in $SRC_PATH (default ~/src) and
 # this script keeps it current. Re-run it to pick up new commits.
 #
-# The install is the bundle, built by the repo's packaging/build-app.sh into
+# The install is the bundle, built by cargo bundle --install into
 # /Applications. GUI-launched config (motherfucker, yazi, mpv's open-panel,
 # karabiner) calls ~/.local/bin/switchblade, which is a shim into the bundle.
 
