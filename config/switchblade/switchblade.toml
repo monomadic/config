@@ -24,6 +24,7 @@ hover_delay_ms = 50.0
 
 [library]
 libraries = [
+  { name = "Tower", path = "smb://m4.local/Tower/Movies/Porn" },
   { name = "Latest (Local)", exec = "fd-media --sort-created ~/Movies/Porn" },
   { name = "Visuals (External)", path = "/Volumes/*/Movies/Visuals" },
   { name = "Private (Local)", path = "~/Movies/Private" },
@@ -50,10 +51,6 @@ max_videos = 9
 haptics = false
 dpad_repeat_delay_ms = 10.0
 curve = 2.5
-
-# Keys the old config carried that the app no longer reads (they were dead
-# there too):
-# chapter_snap, tile_badge, tile_badge_size, tile_badge_inset_x, tile_badge_inset_y, tile_badge_min_w, tile_badge_fill, tile_badge_gap, tile_badge_text, tile_badge_layout, tile_badge_rise, tile_badge_stagger, tile_badge_mark_radius, tile_badge_mark_pad_x, tile_badge_mark_pad_y, tile_badge_star_radius, tile_badge_star_pad_x, tile_badge_star_pad_y, tile_badge_time_radius, tile_badge_time_pad_x, tile_badge_time_pad_y, tile_badge_mark_border, tile_badge_mark_inset, filter_veil_steps, marked_dim
 
 # ══ [keys] — key bindings (was keys.toml) ═══════════════════════════════
 [keys]
