@@ -190,9 +190,14 @@ peek_s = 0.15
 # actors_size = 10.0
 
 [theme.seekbar]
-background = [0.0, 0.0, 0.0, 0.45]     # the dark backing hugging the track, and how far it extends
+background = [
+  0.0,
+  0.0,
+  0.0,
+  0.45
+]  # the dark backing hugging the track, and how far it extends
 background_pad = 0.5
-#height = 10.0
+# height = 10.0
 ghost = [1.0, 1.0, 1.0, 0.1]
 bottom_pad = 25
 details_size = 2.0
@@ -209,12 +214,16 @@ background_pad = 0.1
 # [theme.sort.border]
 # color = [1.0, 0.0, 0.0, 0.052]
 
-#[theme.strip]
+# [theme.strip]
 # height = 96.0
 # gap = 4.0
 
 [theme.strip.focused]
 scale = 1.1
+
+[theme.strip.focused.border]
+width = 1.0
+color = [1.0, 1.0, 1.0]
 
 [theme.strip.selected]
 scale = 1.1
@@ -227,10 +236,6 @@ zoom_boost = 0.0
 # [theme.tile.focused.border]
 # width = 1.0
 # color = [1.0, 1.0, 1.0]
-
-[theme.strip.focused.border]
-width = 1.0
-color = [1.0, 1.0, 1.0]
 
 [theme.stage]
 radius = 20.0

@@ -24,6 +24,11 @@ Motherfucker:
     Settings: /Users/nom/.local/bin/kitty-launch --cwd /Users/nom/.config/motherfucker -- /bin/zsh -lc 'exec hx -- ~/.config/motherfucker/config.yaml ~/.config/motherfucker/commands.yaml'
     Update: kitty-launch --float --hold-on-fail --interactive -- update motherfucker
 
+Bonbon:
+  launch: open -a Bonbon
+  commands:
+    Update: kitty-launch --float --hold-on-fail --interactive -- update bonbon
+
 ChordPro:
   launch: /Users/nom/.local/bin/kitty-launch --os-window -- /Users/nom/.local/bin/chordpro-tui '/Users/nom/Library/Mobile Documents/com~apple~CloudDocs/Music/Tablature/ChordPro'
 
