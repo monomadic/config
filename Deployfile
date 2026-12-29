@@ -73,6 +73,10 @@ link_file config/marta/Themes/Black.theme "$HOME/Library/Application Support/org
 
 link_tree config/yazi "$HOME/.config/yazi"
 
+# --- Cargo --------------------------------------------------------------------
+
+link_file config/cargo/config.toml "$HOME/.cargo/config.toml"
+
 # --- Git ----------------------------------------------------------------------
 
 link_file config/delta/allowed_signers "$HOME/.config/git/allowed_signers"

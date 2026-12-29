@@ -1,0 +1,8 @@
+# Keep fast edit builds and source locations without full debug symbols.
+[profile.dev]
+debug = "line-tables-only"
+split-debuginfo = "packed"
+incremental = true
+
+[profile.dev.package."*"]
+debug = false
