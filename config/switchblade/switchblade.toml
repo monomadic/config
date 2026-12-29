@@ -25,6 +25,7 @@ hover_delay_ms = 50.0
 [library]
 libraries = [
   { name = "Tower", path = "smb://m4.local/Tower/Movies/Porn" },
+  { name = "Tower", path = "/Volumes/Tower/Movies/Porn" },
   { name = "Latest (Local)", exec = "fd-media --sort-created ~/Movies/Porn" },
   { name = "Visuals (External)", path = "/Volumes/*/Movies/Visuals" },
   { name = "Private (Local)", path = "~/Movies/Private" },
@@ -76,7 +77,7 @@ space = "quickview"  # internal preview; Esc or Space closes, arrows browse
 enter = "cinema"
 t = "timer"  # auto advance
 a = "exec 'open -a Abner {path}'"
-v = "exec 'open -a Bonbon {path}'"
+b = "exec 'open -a Bonbon {path}'"
 z = "cycle_fill_mode"
 "cmd+c" = "copy_path"
 "cmd+u" = "open_parent"  # re-ingest from the selected clip's parent dir

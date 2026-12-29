@@ -61,6 +61,7 @@ USAGE
 
 # Where each installer leaves its result, when that isn't ~/.local/bin/<name>.
 typeset -A artifact_for=(
+  codebar            "/Applications/codebar.app"
   trax               "$HOME/Applications/Trax.app/Contents/MacOS/trax"
   bin                "$BIN_DIR/bin"
   cargo              "$HOME/.cargo/bin/cargo-recursive-clean"
@@ -102,6 +103,7 @@ typeset -A about_for=(
   cargo                      "cargo-recursive-clean, for clearing Rust build dirs"
   chordpro-live              "ChordPro viewer for live performance"
   chordpro-tui               "ChordPro chord chart browser"
+  codebar                    "Menu bar monitor for Claude and Codex sessions"
   cpu-usage-widget           "Menu bar CPU and GPU load meter"
   dupchk                     "Finds duplicate files by size"
   free-disk-space-widget     "Menu bar free disk space meter"

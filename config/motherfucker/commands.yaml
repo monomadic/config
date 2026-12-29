@@ -17,6 +17,10 @@ Config:
     motherfucker: /Users/nom/.local/bin/kitty-launch --cwd ~/.config/motherfucker -- /bin/zsh -lc 'exec hx -- ~/.config/motherfucker/config.yaml ~/.config/motherfucker/commands.yaml'
     switchblade: /Users/nom/.local/bin/kitty-launch --cwd ~/.config/switchblade -- /bin/zsh -lc 'exec hx -- ~/.config/switchblade/switchblade.toml'
 
+BonBon:
+  commands:
+      Update: kitty-launch --float --hold-on-fail --interactive -- update bonbon
+  
 Motherfucker:
   launch: ''
   commands:
@@ -64,7 +68,7 @@ Abner:
   commands:
     Update: kitty-launch --float --hold-on-fail --interactive -- update abner
     Update with Plugins: kitty-launch --float --hold-on-fail --interactive -- update abner_with_plugins
-    Build: kitty-launch --float --hold-on-fail --interactive -- cd /Users/nom/src/abner/ && sync && ./packaging/build-app.sh --with-plugins --install --open
+    Build: kitty-launch --float --hold-on-fail --interactive -- update abner
 
 SwitchBlade:
   commands:
@@ -78,11 +82,8 @@ SwitchBlade:
     Open /Volumes/*/Movies/Porn: open -a Switchblade --args --fast-fullscreen /Volumes/*/Movies/Porn
     Open Sorted Local: $HOME/.local/bin/fd-media --sort-created . ~/Movies/Porn/Downloads | $HOME/.local/bin/switchblade --fast-fullscreen
     Open Sorted All: $HOME/.local/bin/fd-media --sort-created | $HOME/.local/bin/switchblade --fast-fullscreen
-    Open Tower (index): cat /Volumes/Tower/Movies/Porn/.index | $HOME/.local/bin/switchblade --fast-fullscreen
-    Open Tower (live): $HOME/.local/bin/switchblade --fast-fullscreen /Volumes/Tower/Movies/Porn/Downloads
     Settings (Local): kitty-launch --cwd $HOME/.config/switchblade -- hx switchblade.toml
     Settings (Default): kitty-launch --cwd $HOME/src/switchblade -- hx switchblade.toml
-    Build: kitty-launch --float --hold-on-fail --interactive -- cd /Users/nom/src/switchblade/ && sync && ./packaging/build-app.sh --install --open
     Update: kitty-launch --float --hold-on-fail --interactive -- update switchblade
   icon: '􂶯 '
 
