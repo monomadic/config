@@ -91,32 +91,6 @@
       ]
     },
     {
-      "description": "Finder/ForkLift: Right Command + Y to open Kitty with Yazi",
-      "manipulators": [
-        {
-          "type": "basic",
-          "from": {
-            "key_code": "y",
-            "modifiers": {
-              "mandatory": ["right_command"],
-              "optional": ["any"]
-            }
-          },
-          "to": [
-            {
-              "shell_command": "/Users/nom/.local/bin/finder-open-in-yazi"
-            }
-          ],
-          "conditions": [
-            {
-              "type": "frontmost_application_if",
-              "bundle_identifiers": ["^com\\.apple\\.finder$", "^com\\.binarynights\\.ForkLift$"]
-            }
-          ]
-        }
-      ]
-    },
-    {
       "description": "Finder: Control + A to open Kitty with media-audit",
       "manipulators": [
         {
