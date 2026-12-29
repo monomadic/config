@@ -24,7 +24,7 @@ set -uo pipefail
 
 typeset -r SELF="${0:A}"
 typeset -r DOTFILES_DIR="${DOTFILES_DIR:-${SELF:h:h}}"
-typeset -r INSTALL_DIR="$DOTFILES_DIR/scripts/install"
+typeset -r INSTALLER_DIR="$DOTFILES_DIR/scripts/install"
 typeset -r SRC_PATH="${SRC_PATH:-$HOME/src}"
 typeset -r BIN_DIR="$HOME/.local/bin"
 
@@ -65,6 +65,7 @@ typeset -A artifact_for=(
   trax               "$HOME/Applications/Trax.app/Contents/MacOS/trax"
   bin                "$BIN_DIR/bin"
   cargo              "$HOME/.cargo/bin/cargo-recursive-clean"
+  cleanup-scan       "$BIN_DIR/cleanup-scan"
   go-apps            "$HOME/go/bin/cgasm"
   wasmtime           "$HOME/.wasmtime/bin/wasmtime"
   job-folder         "$HOME/Applications/Job Folder.app"
@@ -88,7 +89,7 @@ typeset -A src_for=(
 
 installer_files() {
   local f
-  for f in "$INSTALL_DIR"/*(.N); do
+  for f in "$INSTALLER_DIR"/*(.N); do
     [[ "${f:t}" == install-* || "${f:t}" == *.sh ]] && print -r -- "$f"
   done
 }
@@ -103,6 +104,7 @@ typeset -A about_for=(
   cargo                      "cargo-recursive-clean, for clearing Rust build dirs"
   chordpro-live              "ChordPro viewer for live performance"
   chordpro-tui               "ChordPro chord chart browser"
+  cleanup-scan               "Read-only disk inventory and cleanup estimates"
   codebar                    "Menu bar monitor for Claude and Codex sessions"
   cpu-usage-widget           "Menu bar CPU and GPU load meter"
   dupchk                     "Finds duplicate files by size"
@@ -417,7 +419,8 @@ fetch_checkouts() {
   for f in $(installer_files); do
     repo="$(git_source_repo "$f")"
     [[ -n "$repo" && -d "$SRC_PATH/$repo/.git" ]] || continue
-    GIT_TERMINAL_PROMPT=0 git -C "$SRC_PATH/$repo" fetch --quiet --prune origin >/dev/null 2>&1 &
+    ( git -C "$SRC_PATH/$repo" remote get-url origin >/dev/null 2>&1 &&
+      GIT_TERMINAL_PROMPT=0 git -C "$SRC_PATH/$repo" fetch --quiet --prune origin >/dev/null 2>&1 ) &
   done
   wait
 }

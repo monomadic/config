@@ -15,6 +15,7 @@
 # Usage:
 #   . "$(dirname "$0")/lib/git-source-install.sh"
 #   git_source_install <name> <repo-url> <cargo|go> [binary-name]
+# An empty URL requires an existing checkout. Sync it only if it has an origin.
 #   git_source_install <name> <repo-url> app <AppName> [launcher]
 #
 #   git_source_install <name> <repo-url> bundle <installed-executable>
@@ -192,12 +193,13 @@ git_source_install() {
   mkdir -p "$SRC_PATH" "$INSTALL_DIR"
 
   if [ ! -e "$src" ]; then
+    [ -n "$url" ] || _gsi_die "Missing local checkout at $src. No clone URL configured."
     echo "Cloning $url -> $src"
     git clone --quiet "$url" "$src"
     rebuild=1
   elif [ ! -d "$src/.git" ]; then
     _gsi_die "$src exists but is not a git checkout; move it aside and re-run"
-  else
+  elif [ -n "$url" ] || git -C "$src" remote get-url origin >/dev/null 2>&1; then
     [ "$(_gsi_sync "$src")" = "1" ] && rebuild=1
   fi
 
