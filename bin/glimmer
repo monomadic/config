@@ -1,0 +1,63 @@
+#!/bin/zsh -f
+# Run Codex with Meta's portable Muse Glimmer 1.5 INT4 files. Pass ordinary
+# Codex arguments, e.g. glimmer -i layout.png -- "Explain this layout".
+set -eu
+unsetopt BGNICE
+root=${GLIMMER_DIR:-/Volumes/DiscPro2TB/Models/muse-glimmer-1.5-30b}
+model="$root/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf"
+vision="$root/mmproj-Muse-Glimmer-1.5-30B-INT4.gguf"
+server="$HOME/.local/share/glimmer/llama-b13792/llama-server"
+catalog="${0:A:h}/lib/glimmer-models.json"
+
+if [[ ${1:-} == --help || ${1:-} == -h ]]; then
+  print "Usage: glimmer [Codex arguments]    # local Codex with Glimmer 1.5"
+  print "Model folder: $root (override with GLIMMER_DIR)"
+  print "Examples: glimmer 'Review this project'    glimmer -i screenshot.png"
+  exit 0
+fi
+for file in "$model" "$vision"; do
+  if [[ ! -s $file || -e $file.aria2 ]]; then
+    print -u2 "Missing or incomplete model: $file"
+    exit 1
+  fi
+done
+[[ -x $server ]] || { print -u2 "Missing Glimmer runtime: $server"; exit 1; }
+command -v codex >/dev/null || { print -u2 'Codex CLI is required.'; exit 1; }
+
+# Keep sessions separate from cloud Codex, and only run the server while in use.
+export CODEX_HOME="$HOME/.local/share/glimmer/codex"
+mkdir -p -m 700 "$CODEX_HOME"
+log=$(mktemp "${TMPDIR:-/tmp}/glimmer.XXXXXXXX")
+port=$((49152 + RANDOM % 16384))
+endpoint="http://127.0.0.1:$port"
+export LLAMA_API_KEY="$(uuidgen)"
+print -u2 'Loading Muse Glimmer 1.5 with vision…'
+"$server" --offline --host 127.0.0.1 --port "$port" --no-webui --no-slots \
+  -m "$model" --mmproj "$vision" --alias muse-glimmer-1.5 \
+  -c 65536 -np 1 --cache-ram 512 -ngl 99 -fa on --image-max-tokens 4096 \
+  --temp 1.0 --top-p 0.95 --top-k 64 --reasoning-effort high >"$log" 2>&1 &
+pid=$!
+cleanup() {
+  kill "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  unlink "$log"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM HUP
+for attempt in {1..240}; do
+  if ! kill -0 "$pid" 2>/dev/null || (( attempt == 240 )); then
+    print -u2 'Glimmer could not start.'
+    tail -20 "$log" >&2
+    exit 1
+  fi
+  if curl -qfs --noproxy '*' --max-time 2 -H "Authorization: Bearer $LLAMA_API_KEY" \
+      "$endpoint/v1/models" | grep -q 'muse-glimmer-1.5'; then
+    break
+  fi
+  sleep 1
+done
+provider="{ name = \"Glimmer\", base_url = \"$endpoint/v1\", wire_api = \"responses\", env_key = \"LLAMA_API_KEY\", requires_openai_auth = false }"
+codex -c model=muse-glimmer-1.5 -c model_reasoning_effort=high -c model_provider=glimmer -c "model_providers.glimmer=$provider" \
+  -c "model_catalog_json=$catalog" -c model_auto_compact_token_limit=48000 \
+  -c web_search=disabled -c analytics.enabled=false -c check_for_update_on_startup=false \
+  --disable multi_agent --disable goals --disable image_generation --disable plugins "$@"
