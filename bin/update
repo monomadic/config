@@ -104,7 +104,7 @@ typeset -A about_for=(
   cargo                      "cargo-recursive-clean, for clearing Rust build dirs"
   chordpro-live              "ChordPro viewer for live performance"
   chordpro-tui               "ChordPro chord chart browser"
-  cleanup-scan               "Read-only disk inventory and cleanup estimates"
+  cleanup-scan               "Disk inventory and verified Downloads moves to Tower"
   codebar                    "Menu bar monitor for Claude and Codex sessions"
   cpu-usage-widget           "Menu bar CPU and GPU load meter"
   dupchk                     "Finds duplicate files by size"
