@@ -16,7 +16,8 @@ Pick from the Style submenu; persisted to `~/.config/battery-widget/style`.
 | Text | `87%` |
 | Icon and Text | Bolt and `87%` |
 | Bar and Text | Bar then `87%` |
-| Icon and Bar | Bolt then bar |
+| Icon and Bar | Bolt then horizontal bar |
+| Icon and Vertical Bar | Bolt then a vertical bar that fills from the bottom |
 | Percentage and Bar | `87%` then bar |
 | Bar | Bar only |
 | Bar and Power | Bar and signed power |
@@ -26,9 +27,10 @@ Pick from the Style submenu; persisted to `~/.config/battery-widget/style`.
 
 The bolt is grey when discharging or idle and yellow while actively charging.
 At **8% or lower**, a red percentage replaces the bolt even while charging.
-Styles that already show a percentage display it once. Bars measure 24 × 6
-points and turn red at the same threshold. Above it, Smart Bar uses yellow
-for the bar and wattage in Low Power Mode.
+Styles that already show a percentage display it once. Horizontal bars measure
+24 × 6 points and the vertical bar measures 6 × 16 points. Both turn red at
+the same threshold. Above it, Smart Bar uses yellow for the bar and wattage
+in Low Power Mode.
 
 Menu bar power readings use `+42w` for charging and `−8.4w` for discharging.
 Idle and zero readings have no sign. The Style submenu previews use the

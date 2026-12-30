@@ -16,8 +16,8 @@ use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSAttributedStringAttachmentConveniences,
     NSAttributedStringNSStringDrawing, NSBezierPath, NSCellImagePosition, NSColor,
     NSCompositingOperation, NSControlStateValueOff, NSControlStateValueOn, NSFont,
-    NSFontAttributeName, NSFontWeightRegular, NSForegroundColorAttributeName, NSImage,
-    NSImageSymbolConfiguration, NSMenu, NSMenuItem, NSMutableParagraphStyle,
+    NSFontAttributeName, NSFontWeightRegular, NSForegroundColorAttributeName, NSGraphicsContext,
+    NSImage, NSImageSymbolConfiguration, NSMenu, NSMenuItem, NSMutableParagraphStyle,
     NSParagraphStyleAttributeName, NSRectFillUsingOperation, NSStatusBar, NSStatusItem,
     NSStringDrawing, NSTextAlignment, NSTextAttachment, NSTextTab, NSVariableStatusItemLength,
 };
@@ -38,10 +38,12 @@ const UPDATE_INTERVAL_SECONDS: f64 = 10.0;
 const BAR_TRACK_WIDTH: f64 = 24.0;
 const BAR_OUTER_PAD: f64 = 3.0;
 const BAR_IMAGE_HEIGHT: f64 = 16.0;
-const BAR_HEIGHT: f64 = 6.0;
-const BAR_RADIUS: f64 = BAR_HEIGHT / 2.0;
+const BAR_THICKNESS: f64 = 6.0;
+const BAR_RADIUS: f64 = BAR_THICKNESS / 2.0;
 
-const INDICATOR_GAP: f64 = 4.0;
+const BAR_BOLT_SIZE: f64 = 9.0;
+const BAR_ICON_GAP: f64 = 2.0;
+const ICON_TEXT_GAP: f64 = 4.0;
 
 /// Which edge of the bar image gets the balancing padding.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -52,10 +54,10 @@ enum BarPad {
 }
 
 impl BarPad {
-    fn image_width(self) -> f64 {
+    fn extra_width(self) -> f64 {
         match self {
-            BarPad::None => BAR_TRACK_WIDTH,
-            _ => BAR_TRACK_WIDTH + BAR_OUTER_PAD,
+            BarPad::None => 0.0,
+            _ => BAR_OUTER_PAD,
         }
     }
 
@@ -73,6 +75,7 @@ enum LayoutStyle {
     IconText,
     BarText,
     IconBar,
+    IconVerticalBar,
     PercentBar,
     Bar,
     BarPower,
@@ -81,11 +84,12 @@ enum LayoutStyle {
     IconPower,
 }
 
-const ALL_STYLES: [LayoutStyle; 10] = [
+const ALL_STYLES: [LayoutStyle; 11] = [
     LayoutStyle::Text,
     LayoutStyle::IconText,
     LayoutStyle::BarText,
     LayoutStyle::IconBar,
+    LayoutStyle::IconVerticalBar,
     LayoutStyle::PercentBar,
     LayoutStyle::Bar,
     LayoutStyle::BarPower,
@@ -101,6 +105,7 @@ impl LayoutStyle {
             LayoutStyle::IconText => "Icon and Text",
             LayoutStyle::BarText => "Bar and Text",
             LayoutStyle::IconBar => "Icon and Bar",
+            LayoutStyle::IconVerticalBar => "Icon and Vertical Bar",
             LayoutStyle::PercentBar => "Percentage and Bar",
             LayoutStyle::Bar => "Bar",
             LayoutStyle::BarPower => "Bar and Power",
@@ -116,6 +121,7 @@ impl LayoutStyle {
             LayoutStyle::IconText => "icon_text",
             LayoutStyle::BarText => "bar_text",
             LayoutStyle::IconBar => "icon_bar",
+            LayoutStyle::IconVerticalBar => "icon_vertical_bar",
             LayoutStyle::PercentBar => "percent_bar",
             LayoutStyle::Bar => "bar",
             LayoutStyle::BarPower => "bar_power",
@@ -178,8 +184,38 @@ impl Run {
     }
 }
 
-/// The drawn progress-bar image, and how it sits relative to the text.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BarLayout {
+    Plain,
+    Icon,
+    VerticalIcon,
+}
+
+impl BarLayout {
+    fn track_size(self) -> NSSize {
+        match self {
+            Self::VerticalIcon => NSSize::new(BAR_THICKNESS, BAR_IMAGE_HEIGHT),
+            Self::Plain | Self::Icon => NSSize::new(BAR_TRACK_WIDTH, BAR_THICKNESS),
+        }
+    }
+
+    fn filled_size(self, percent: i32) -> NSSize {
+        let mut size = self.track_size();
+        let fraction = percent.clamp(0, 100) as f64 / 100.0;
+        if self == Self::VerticalIcon {
+            size.height *= fraction;
+        } else {
+            size.width *= fraction;
+            if fraction > 0.0 {
+                size.width = size.width.max(BAR_THICKNESS);
+            }
+        }
+        size
+    }
+}
+
 struct BarSpec {
+    layout: BarLayout,
     percent: i32,
     fill: Option<Retained<NSColor>>, // None = template image, adapts to menu bar
     leading: Option<Retained<NSImage>>,
@@ -480,50 +516,41 @@ fn bar_image(spec: &BarSpec, pad: BarPad) -> Retained<NSImage> {
     let leading = spec.leading.clone();
     let lead_width = leading
         .as_ref()
-        .map_or(0.0, |image| image.size().width.ceil() + INDICATOR_GAP);
-    let size = NSSize {
-        width: pad.image_width() + lead_width,
-        height: BAR_IMAGE_HEIGHT,
-    };
+        .map_or(0.0, |image| image.size().width.ceil() + BAR_ICON_GAP);
+    let layout = spec.layout;
+    let track = layout.track_size();
+    let size = NSSize::new(
+        track.width + pad.extra_width() + lead_width,
+        BAR_IMAGE_HEIGHT,
+    );
     let lead_x = pad.track_x();
-    let track_x = lead_x + lead_width;
+    let origin = NSPoint::new(lead_x + lead_width, (BAR_IMAGE_HEIGHT - track.height) / 2.0);
+    let track_rect = NSRect::new(origin, track);
+    let fill_rect = NSRect::new(origin, layout.filled_size(spec.percent));
     let is_template = spec.fill.is_none();
     let fill = spec.fill.clone().unwrap_or_else(NSColor::blackColor);
-    let percent = spec.percent.clamp(0, 100);
 
     let handler = block2::RcBlock::new(move |_bounds: NSRect| -> objc2::runtime::Bool {
-        let bar_y = (BAR_IMAGE_HEIGHT - BAR_HEIGHT) / 2.0;
-        let track_rect = NSRect {
-            origin: NSPoint {
-                x: track_x,
-                y: bar_y,
-            },
-            size: NSSize {
-                width: BAR_TRACK_WIDTH,
-                height: BAR_HEIGHT,
-            },
+        let pill = |rect| {
+            NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(rect, BAR_RADIUS, BAR_RADIUS)
         };
+        let outline = pill(track_rect);
         fill.colorWithAlphaComponent(0.3).set();
-        NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(track_rect, BAR_RADIUS, BAR_RADIUS)
-            .fill();
+        outline.fill();
 
-        if percent > 0 {
-            let filled_width = (BAR_TRACK_WIDTH * percent as f64 / 100.0).max(BAR_RADIUS * 2.0);
-            let fill_rect = NSRect {
-                origin: NSPoint {
-                    x: track_x,
-                    y: bar_y,
-                },
-                size: NSSize {
-                    width: filled_width,
-                    height: BAR_HEIGHT,
-                },
-            };
+        if fill_rect.size.width > 0.0 && fill_rect.size.height > 0.0 {
             fill.set();
-            NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
-                fill_rect, BAR_RADIUS, BAR_RADIUS,
-            )
-            .fill();
+            if layout == BarLayout::VerticalIcon {
+                // In unflipped coordinates the origin is the bottom. Clip the
+                // fill so a low charge can be smaller than the rounded end.
+                let context = NSGraphicsContext::currentContext().unwrap();
+                context.saveGraphicsState();
+                outline.addClip();
+                NSRectFillUsingOperation(fill_rect, NSCompositingOperation::SourceOver);
+                context.restoreGraphicsState();
+            } else {
+                pill(fill_rect).fill();
+            }
         }
 
         if let Some(image) = &leading {
@@ -636,7 +663,7 @@ fn icon_text_image(info: &BatteryInfo, with_power: bool) -> Retained<NSImage> {
         .max(power.as_ref().map_or(0.0, |text| text.size().width));
     let text_x = icon
         .as_ref()
-        .map_or(0.0, |image| image.size().width + INDICATOR_GAP);
+        .map_or(0.0, |image| image.size().width + ICON_TEXT_GAP);
     let size = NSSize {
         width: (text_x + text_width).ceil(),
         height: if with_power { 22.0 } else { BAR_IMAGE_HEIGHT },
@@ -664,11 +691,11 @@ fn icon_text_image(info: &BatteryInfo, with_power: bool) -> Retained<NSImage> {
     NSImage::imageWithSize_flipped_drawingHandler(size, false, &handler)
 }
 
-fn bar_spec(info: &BatteryInfo, with_indicator: bool) -> BarSpec {
+fn bar_spec(info: &BatteryInfo, layout: BarLayout) -> BarSpec {
     let indicator = Indicator::for_reading(info);
-    let leading = with_indicator.then(|| {
+    let leading = (layout != BarLayout::Plain).then(|| {
         indicator
-            .bolt(11.0)
+            .bolt(BAR_BOLT_SIZE)
             .unwrap_or_else(|| icon_text_image(info, false))
     });
     let fill = if indicator == Indicator::LowPercent {
@@ -677,6 +704,7 @@ fn bar_spec(info: &BatteryInfo, with_indicator: bool) -> BarSpec {
         leading.as_ref().map(|_| NSColor::labelColor())
     };
     BarSpec {
+        layout,
         percent: info.percent,
         fill,
         leading,
@@ -684,7 +712,7 @@ fn bar_spec(info: &BatteryInfo, with_indicator: bool) -> BarSpec {
 }
 
 fn smart_title(info: &BatteryInfo, with_timer: bool) -> TitleSpec {
-    let mut bar = bar_spec(info, true);
+    let mut bar = bar_spec(info, BarLayout::Icon);
     if info.low_power_mode && info.percent > LOW_BATTERY_THRESHOLD {
         bar.fill = Some(NSColor::systemYellowColor());
     }
@@ -741,33 +769,38 @@ fn title_spec(info: &BatteryInfo, style: LayoutStyle) -> TitleSpec {
         LayoutStyle::BarText => TitleSpec {
             image: None,
             runs: vec![percent()],
-            bar: Some(bar_spec(info, false)),
+            bar: Some(bar_spec(info, BarLayout::Plain)),
             bar_on_left: true,
         },
         // Bolt and bar are one image, so the button has nothing to centre but
         // that image — no title run, no side bearing, no lopsided capsule.
-        LayoutStyle::IconBar => TitleSpec {
-            image: None,
-            runs: Vec::new(),
-            bar: Some(bar_spec(info, true)),
-            bar_on_left: true,
-        },
+        LayoutStyle::IconBar | LayoutStyle::IconVerticalBar => {
+            let layout = if style == LayoutStyle::IconVerticalBar {
+                BarLayout::VerticalIcon
+            } else {
+                BarLayout::Icon
+            };
+            TitleSpec {
+                bar: Some(bar_spec(info, layout)),
+                ..text_only(Vec::new())
+            }
+        }
         LayoutStyle::PercentBar => TitleSpec {
             image: None,
             runs: vec![percent()],
-            bar: Some(bar_spec(info, false)),
+            bar: Some(bar_spec(info, BarLayout::Plain)),
             bar_on_left: false,
         },
         LayoutStyle::Bar => TitleSpec {
             image: None,
             runs: Vec::new(),
-            bar: Some(bar_spec(info, false)),
+            bar: Some(bar_spec(info, BarLayout::Plain)),
             bar_on_left: true,
         },
         LayoutStyle::BarPower => TitleSpec {
             image: None,
             runs: vec![Run::plain(power_text(info))],
-            bar: Some(bar_spec(info, false)),
+            bar: Some(bar_spec(info, BarLayout::Plain)),
             bar_on_left: true,
         },
         LayoutStyle::SmartBar => smart_title(info, false),
@@ -1164,6 +1197,16 @@ mod tests {
         }
         assert!(LayoutStyle::from_key("icon_power") == Some(LayoutStyle::IconPower));
         assert_eq!(LayoutStyle::IconPower.label(), "Icon and Power");
+    }
+
+    #[test]
+    fn vertical_bar_fills_by_height_and_keeps_the_horizontal_thickness() {
+        let vertical = BarLayout::VerticalIcon;
+        assert_eq!(BarLayout::Icon.track_size(), NSSize::new(24.0, 6.0));
+        assert_eq!(vertical.track_size(), NSSize::new(6.0, 16.0));
+        for (percent, height) in [(0, 0.0), (8, 1.28), (50, 8.0), (100, 16.0)] {
+            assert_eq!(vertical.filled_size(percent), NSSize::new(6.0, height));
+        }
     }
 
     #[test]
