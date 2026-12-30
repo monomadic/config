@@ -281,7 +281,9 @@ extension (`config/cookie-jar/extension`, loaded unpacked from
 `~/.config/cookie-jar/extension`) fills it when its toolbar button is clicked
 on a logged-in site, through the native host `bin/cookie-jar-host`
 (`scripts/install/install-cookie-jar.sh` registers it; the extension ID is
-pinned by the manifest `key`). The host replaces only the clicked site's
+pinned by the manifest `key`). The yt-download extension
+(`~/src/yt-download/extension`) uses the same host to copy cookies and queue
+the page in one click. The host replaces only the clicked site's
 entries; yt-dlp writes refreshed cookies back on exit. Don't put
 `--cookies-from-browser` back in the config or any script — reading Brave's
 live cookie store is what kept failing. The jar is plain-text sessions, 0600

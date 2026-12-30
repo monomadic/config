@@ -11,6 +11,9 @@ set -euo pipefail
 HOST_NAME="local.cookie_jar"
 # Fixed by the "key" in the extension's manifest.json.
 EXTENSION_ID="jojiaafjmbkjbblfnbpkgabadndoeccn"
+# ~/src/yt-download/extension copies cookies through this host before it queues
+# a page. Its ID is pinned the same way.
+YT_DOWNLOAD_EXTENSION_ID="acokhkbfnonnllampaadpbnjceafjmfd"
 INSTALL_DIR="${INSTALL_DIR:-$HOME/.local/bin}"
 HOST_PATH="$INSTALL_DIR/cookie-jar-host"
 APP_SUPPORT="${APP_SUPPORT:-$HOME/Library/Application Support}"
@@ -40,7 +43,7 @@ for browser_dir in "BraveSoftware/Brave-Browser" "Google/Chrome" "Chromium"; do
   "description": "Writes the Cookie Jar extension's cookies to ~/.cookies/cookies.txt",
   "path": "$HOST_PATH",
   "type": "stdio",
-  "allowed_origins": ["chrome-extension://$EXTENSION_ID/"]
+  "allowed_origins": ["chrome-extension://$EXTENSION_ID/", "chrome-extension://$YT_DOWNLOAD_EXTENSION_ID/"]
 }
 EOF
   echo "registered: $dir/$HOST_NAME.json"
