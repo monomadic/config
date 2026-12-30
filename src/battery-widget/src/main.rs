@@ -38,7 +38,7 @@ const UPDATE_INTERVAL_SECONDS: f64 = 10.0;
 const BAR_TRACK_WIDTH: f64 = 30.0;
 const BAR_OUTER_PAD: f64 = 3.0;
 const BAR_IMAGE_HEIGHT: f64 = 16.0;
-const BAR_HEIGHT: f64 = 4.0;
+const BAR_HEIGHT: f64 = 6.0;
 const BAR_RADIUS: f64 = BAR_HEIGHT / 2.0;
 
 const INDICATOR_GAP: f64 = 4.0;
