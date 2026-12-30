@@ -257,7 +257,7 @@ class FaphouseIE(InfoExtractor):
 
         # Extract tags/categories (vid-c links, but NOT vid-c_image)
         tags = re.findall(
-            r'<a\s+class="vid-c"\s+href="/c/[^"]+">([^<]+)</a>',
+            r'<a\s+class="vid-c"\s+href="/c/[^"]+"[^>]*>([^<]+)<',
             webpage
         )
         if tags:
