@@ -136,6 +136,7 @@ typeset -A about_for=(
   vsr-arm64                  "Removes hardcoded subtitles from video"
   wasmtime                   "WebAssembly runtime"
   yt-dlp                     "Video downloader"
+  yt-download                "Video download queue with a window and browser extension"
   ytform                     "Video downloader with a live tag form"
 )
 

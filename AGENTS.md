@@ -99,7 +99,7 @@ cd src/obsbot-rtsp-widget && go test ./...
 ### Two kinds of installer
 
 `src/<tool>` builds from a tree inside this repo. Some tools are separate
-repositories of mine instead — `switchblade`, `abner`, `tagform`, `chordpro-tui`, `chordpro-live`, `safesync`, `motherfucker`, `mik-rs`, `codebar-rs` — and
+repositories of mine instead — `switchblade`, `abner`, `tagform`, `chordpro-tui`, `chordpro-live`, `safesync`, `motherfucker`, `mik-rs`, `codebar-rs`, `yt-download` — and
 those clone into `$SRC_PATH` (`~/src` by default, exported from
 `config/zsh/zshenv.zsh`). Their installers share one driver,
 `scripts/install/lib/git-source-install.sh`, which on every run fetches,
@@ -111,7 +111,7 @@ local commit upstream doesn't have is never clobbered — it warns and builds wh
 is checked out. `FORCE=1` rebuilds regardless.
 
 Adding another is three lines: source the driver and call
-`git_source_install <name> <url> <cargo|go>`. For Switchblade, Abner, TrakJak, Broadlands and Bonbon use
+`git_source_install <name> <url> <cargo|go>`. For Switchblade, Abner, TrakJak, Broadlands, Bonbon and yt-download use
 `app <AppName> [launcher]`. The driver prefers the checkout's `cargo bundle --install`
 alias and falls back to `packaging/build-app.sh --install` when absent. The launcher
 defaults to the repo name. For these apps the
