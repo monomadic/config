@@ -14,58 +14,32 @@ Pick from the Style submenu; persisted to `~/.config/battery-widget/style`.
 | Style | Menu bar |
 |---|---|
 | Text | `87%` |
-| Icon and Text | `􀛨 87%` (bolt while charging, empty battery when low) |
-| Bar and Text | bar + `87%` |
-| Icon and Bar | dim bolt + bar |
-| Percentage and Bar | `87%` + bar |
-| Bar | bar only |
-| Bar and Power | bar + `−8.4w` discharging / `+42w` charging |
-| Smart Bar | state-aware (default) |
-| Smart Bar and Timer | smart bar + `· 3:12` |
-| Icon and Power | battery/charging icon + percentage above signed power |
+| Icon and Text | Bolt and `87%` |
+| Bar and Text | Bar then `87%` |
+| Icon and Bar | Bolt then bar |
+| Percentage and Bar | `87%` then bar |
+| Bar | Bar only |
+| Bar and Power | Bar and signed power |
+| Smart Bar | Bolt, bar and signed power (default) |
+| Smart Bar and Timer | Smart bar with a time estimate when available |
+| Icon and Power | Bolt beside percentage and signed power on two lines |
 
-Power values use `+` while charging and `−` while drawing from the battery,
-with an unsigned `0.0w` at zero and unsigned values while idle. The same
-format is used in every style, its live submenu preview, and the dropdown.
-Icon and Power stacks 11 pt percentage above 9 pt power beside a 16 pt icon,
-as one template image that follows the menu bar appearance.
+The bolt is grey when discharging or idle and yellow while actively charging.
+At **8% or lower**, a red percentage replaces the bolt even while charging.
+Styles that already show a percentage display it once. Bars measure 30 × 4
+points and turn red at the same threshold. Above it, Smart Bar uses yellow
+for the bar and wattage in Low Power Mode.
 
-The smart bar colors by state: green + bolt while charging (text shows charge
-rate and time to full in the dropdown), red below 10% while discharging,
-yellow in Low Power Mode; otherwise default menu bar monochrome with power
-draw as the text.
+Menu bar power readings use `+42w` for charging and `−8.4w` for discharging.
+Idle and zero readings have no sign. The Style submenu previews use the
+same readings and rendering as the menu bar.
 
-## Animation
+## Battery menu
 
-A second timer re-renders the cached reading at 20fps, and only runs while
-something is actually animating. Only one thing in the widget moves at a
-time — the bar is what breathes, and the bolt stays solid unless the charge
-is critical:
-
-- **≤8% and discharging** — the bar breathes red, and the bolt turns red and
-  throbs fast. The only state that animates the bolt.
-- **>95% charge** — the bar breathes in the menu bar's own foreground colour,
-  so it reads white on a dark menu bar and adapts on a light one. This is
-  charge level, not the health percentage in the dropdown.
-- **Plugged in** — the bar breathes in the same foreground colour; the bolt
-  does not move. "Plugged in" means `on_ac`, not `state == Charging`: at 100%
-  pmset reports `charged`, which is still on the charger.
-
-The bolt itself is a charge-level readout rather than a charging indicator:
-yellow above 60%, white at low alpha as it drains, red once critical.
-
-`Icon and Bar` draws the bolt into the bar image rather than setting it as a
-title run, so the button has a single image to centre. A title run's glyph
-side bearing is what left the content sitting off-centre in its capsule.
-
-The track behind the fill stays at constant alpha, so the pulse reads as the
-charge level fading rather than the whole widget blinking.
-
-The bar is drawn as strikethrough space runs in the attributed title — the
-strike renders as one thin continuous line, vertically centered. Glyph bars
-(`━`, `█`) leave per-cell gaps or seams, and run backgrounds always fill the
-whole line height. One AppKit quirk: a strikethrough on the title's leading
-run doesn't render, so a plain padding run is inserted when a bar leads.
+The first line shows the direction and rate, such as `Charging at 18w` or
+`Discharging at 40w`. When macOS provides an estimate, the next line reads
+`0:20 until full` or `0:20 until empty`. Hover over the widget for the exact
+charge percentage, battery health and cycle count.
 
 ## Data sources
 
@@ -81,7 +55,5 @@ run doesn't render, so a plain padding run is inserted when a bar leads.
 scripts/install/install-battery-widget.sh
 ```
 
-Builds are committed to `vendor/bin/battery-widget`; rebuild with
-`cargo build --release` and copy, or let the installer's error hint guide
-you. The installer copies to `~/.local/bin` and manages the
-`com.jayu.battery-widget` LaunchAgent.
+The installer builds the release binary, installs it in `~/.local/bin`
+and restarts the `com.jayu.battery-widget` LaunchAgent.

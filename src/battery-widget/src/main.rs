@@ -26,38 +26,22 @@ use objc2_foundation::{
     NSRange, NSRect, NSSize, NSString, NSTimer, ns_string,
 };
 
-const BATTERY_ICON: &str = "\u{1006E8}"; // SF Symbols battery.100
-const LOW_BATTERY_ICON: &str = "\u{1006EA}"; // battery.0
-const BOLT_ICON: &str = "\u{1002E6}"; // bolt.fill
-
 const TITLE_FONT_SIZE: f64 = 14.0;
-const LOW_BATTERY_THRESHOLD: i32 = 10;
+const LOW_BATTERY_THRESHOLD: i32 = 8;
 const UPDATE_INTERVAL_SECONDS: f64 = 10.0;
-
-// Accents: charge levels that change how the bar and bolt are coloured.
-// Nothing in the widget varies with time, so a reading is drawn once and then
-// left alone until the reading would look different — see `DrawKey`.
-const LOW_ACCENT_THRESHOLD: i32 = 8;
-const FULL_ACCENT_THRESHOLD: i32 = 95; // charge level, not battery health
-const BOLT_YELLOW_THRESHOLD: i32 = 60; // above this the bolt reads as healthy
-const IDLE_BOLT_ALPHA: f64 = 0.45;
 
 // Bar image geometry, in points. The button centers image+title as one block,
 // but the bar image is full-bleed while the title's glyphs carry side bearing,
 // so the content ends up sitting left of centre in its capsule. BAR_OUTER_PAD
 // is transparent padding added to the image's outer edge (away from the text)
 // to cancel that out.
-const BAR_TRACK_WIDTH: f64 = 40.0;
+const BAR_TRACK_WIDTH: f64 = 30.0;
 const BAR_OUTER_PAD: f64 = 3.0;
 const BAR_IMAGE_HEIGHT: f64 = 16.0;
-const BAR_HEIGHT: f64 = 6.0;
-const BAR_RADIUS: f64 = 3.0;
+const BAR_HEIGHT: f64 = 4.0;
+const BAR_RADIUS: f64 = BAR_HEIGHT / 2.0;
 
-// A bolt drawn to the left of the track, as part of the same image. Drawing it
-// rather than setting it as a title run keeps the whole widget one centred
-// image — a text run's side bearing is what pushed the content off-centre.
-const BOLT_SLOT_GAP: f64 = 4.0;
-const BOLT_GLYPH_SIZE: f64 = 9.0;
+const INDICATOR_GAP: f64 = 4.0;
 
 /// Which edge of the bar image gets the balancing padding.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -198,86 +182,47 @@ impl Run {
 struct BarSpec {
     percent: i32,
     fill: Option<Retained<NSColor>>, // None = template image, adapts to menu bar
-    bolt: Option<Retained<NSColor>>, // overlaid on the track
-    leading_bolt: Option<Retained<NSColor>>, // in its own slot, left of the track
+    leading: Option<Retained<NSImage>>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum BarAccent {
-    None,
-    Low,
-    Full,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Indicator {
+    GreyBolt,
+    YellowBolt,
+    LowPercent,
 }
 
-/// How a reading colours the title: the accent the bar carries and the colour
-/// of the bolt. Derived entirely from the reading, so two equal readings draw
-/// identically — which is what lets `DrawKey` skip redundant redraws.
-struct Accent {
-    bar: BarAccent,
-    bolt_color: Retained<NSColor>,
-    charging: bool,
-}
-
-impl Accent {
-    fn new(info: &BatteryInfo) -> Self {
-        // "Charger in", not "actively charging": at 100% pmset reports the
-        // state as `charged`, which is still plugged in.
-        let charging = info.on_ac;
-        let critical = info.percent <= LOW_ACCENT_THRESHOLD && !charging;
-
-        // Charging is signalled by the bolt alone, so the bar is free to keep
-        // its ordinary colour and only mark the two states the bolt can't.
-        let bar = if info.percent > FULL_ACCENT_THRESHOLD {
-            BarAccent::Full
-        } else if critical {
-            BarAccent::Low
+impl Indicator {
+    fn for_reading(info: &BatteryInfo) -> Self {
+        if info.percent <= LOW_BATTERY_THRESHOLD {
+            Self::LowPercent
+        } else if info.state == BatteryState::Charging {
+            Self::YellowBolt
         } else {
-            BarAccent::None
-        };
-
-        // The bolt is a charge-level readout: yellow with plenty in the tank,
-        // plain white as it drains, red once critical. White rather than a
-        // label colour so it reads on both light and dark menu bars without
-        // going muddy grey.
-        let bolt_color = if critical {
-            NSColor::systemRedColor()
-        } else if info.percent > BOLT_YELLOW_THRESHOLD {
-            NSColor::systemYellowColor()
-        } else {
-            NSColor::whiteColor().colorWithAlphaComponent(IDLE_BOLT_ALPHA)
-        };
-
-        Accent {
-            bar,
-            bolt_color,
-            charging,
+            Self::GreyBolt
         }
     }
 
-    /// Low paints the bar red; full hands it back to a template image so it
-    /// tracks the menu bar's tint. The bolt stays out of it.
-    fn apply_to_bar(&self, bar: &mut BarSpec) {
-        let has_bolt = bar.bolt.is_some() || bar.leading_bolt.is_some();
-
-        // A template image is drawn as a mask, which would repaint a coloured
-        // bolt in the menu bar's tint. Once the image carries a bolt, the bar
-        // has to carry an explicit colour — labelColor still tracks the
-        // appearance.
-        if has_bolt && bar.fill.is_none() {
-            bar.fill = Some(NSColor::labelColor());
-        }
-
-        match self.bar {
-            BarAccent::None => {}
-            BarAccent::Low => bar.fill = Some(NSColor::systemRedColor()),
-            BarAccent::Full => {
-                // A template bar tracks the menu bar's tint, but only when the
-                // image has no coloured bolt for the mask to flatten.
-                if !self.charging && !has_bolt {
-                    bar.fill = None;
-                }
-            }
-        }
+    // Styles that already show a percentage drop the bolt when low.
+    fn bolt(self, points: f64) -> Option<Retained<NSImage>> {
+        let color = match self {
+            Self::GreyBolt => NSColor::systemGrayColor(),
+            Self::YellowBolt => NSColor::systemYellowColor(),
+            Self::LowPercent => return None,
+        };
+        let symbol = NSImage::imageWithSystemSymbolName_accessibilityDescription(
+            ns_string!("bolt.fill"),
+            None,
+        )
+        .expect("standard bolt SF Symbol");
+        let config =
+            NSImageSymbolConfiguration::configurationWithPointSize_weight(points, unsafe {
+                NSFontWeightRegular
+            });
+        let icon = symbol
+            .imageWithSymbolConfiguration(&config)
+            .unwrap_or(symbol);
+        Some(tinted(&icon, color))
     }
 }
 
@@ -366,20 +311,13 @@ fn style_column_right_edge(widest_label: f64, widest_preview: f64) -> f64 {
     widest_label + menu_font().pointSize() * STYLE_ROW_GAP_RATIO + widest_preview
 }
 
-/// An image in the menu's own text colour.
-///
-/// A neutral bar is a template image — black ink plus alpha, for macOS to tint
-/// to the current appearance. `NSMenuItem`'s image well does that tinting and
-/// so does the menu bar; drawing into another image does not, which would put
-/// black ink on a dark menu. So the template is drawn and then flooded
-/// source-atop with the label colour, which keeps the alpha and replaces the
-/// black. Block-based, so the colour resolves at draw time and follows the
-/// system between light and dark.
-fn tinted(image: &NSImage) -> Retained<NSImage> {
+/// Composed images need explicit tinting because AppKit applies the menu
+/// bar tint only to the final template, which would also recolour the bolt.
+fn tinted(image: &NSImage, color: Retained<NSColor>) -> Retained<NSImage> {
     let source = image.retain();
     let handler = block2::RcBlock::new(move |bounds: NSRect| -> objc2::runtime::Bool {
         source.drawInRect(bounds);
-        NSColor::labelColor().set();
+        color.set();
         NSRectFillUsingOperation(bounds, NSCompositingOperation::SourceAtop);
         objc2::runtime::Bool::YES
     });
@@ -398,10 +336,10 @@ fn tinted(image: &NSImage) -> Retained<NSImage> {
 /// The preview is the style drawn from the live reading, not a mock of it, so
 /// a row shows exactly what picking it would install in the menu bar.
 fn preview_image(info: &BatteryInfo, style: LayoutStyle) -> Retained<NSImage> {
-    let spec = title_spec(info, style, &Accent::new(info));
+    let spec = title_spec(info, style);
 
     if let Some(image) = &spec.image {
-        return tinted(image);
+        return image.clone();
     }
 
     let title = attributed_runs(&spec.runs, Some(&NSColor::labelColor()));
@@ -419,7 +357,7 @@ fn preview_image(info: &BatteryInfo, style: LayoutStyle) -> Retained<NSImage> {
         // A neutral bar comes back as a template; inside a composed image it
         // has to carry its own colour.
         if image.isTemplate() {
-            tinted(&image)
+            tinted(&image, NSColor::labelColor())
         } else {
             image
         }
@@ -536,20 +474,13 @@ fn apply_style_row_paragraph(
     }
 }
 
-/// Draw the bar the mockup way: a rounded track with a rounded fill, and the
-/// charging bolt overlaid with a dark halo. Neutral bars are template images
-/// so macOS tints them to match the menu bar in any appearance. Block-based
-/// so AppKit re-renders at the backing scale and current appearance.
+/// A coloured indicator and the track share one image so AppKit centres them
+/// together. Only plain bars can use the menu bar's template tint.
 fn bar_image(spec: &BarSpec, pad: BarPad) -> Retained<NSImage> {
-    let leading = spec.leading_bolt.clone();
-    // Size the slot to the glyph itself: a fixed slot leaves slack on one side
-    // and the whole image ends up looking off-centre in the menu bar.
-    let bolt_width = glyph_size(BOLT_ICON, BOLT_GLYPH_SIZE).width;
-    let lead_width = if leading.is_some() {
-        bolt_width + BOLT_SLOT_GAP
-    } else {
-        0.0
-    };
+    let leading = spec.leading.clone();
+    let lead_width = leading
+        .as_ref()
+        .map_or(0.0, |image| image.size().width.ceil() + INDICATOR_GAP);
     let size = NSSize {
         width: pad.image_width() + lead_width,
         height: BAR_IMAGE_HEIGHT,
@@ -559,7 +490,6 @@ fn bar_image(spec: &BarSpec, pad: BarPad) -> Retained<NSImage> {
     let is_template = spec.fill.is_none();
     let fill = spec.fill.clone().unwrap_or_else(NSColor::blackColor);
     let percent = spec.percent.clamp(0, 100);
-    let bolt = spec.bolt.clone();
 
     let handler = block2::RcBlock::new(move |_bounds: NSRect| -> objc2::runtime::Bool {
         let bar_y = (BAR_IMAGE_HEIGHT - BAR_HEIGHT) / 2.0;
@@ -596,14 +526,15 @@ fn bar_image(spec: &BarSpec, pad: BarPad) -> Retained<NSImage> {
             .fill();
         }
 
-        if let Some(color) = &leading {
-            draw_glyph_centered(BOLT_ICON, BOLT_GLYPH_SIZE, color, lead_x + bolt_width / 2.0);
-        }
-
-        if let Some(color) = &bolt {
-            // No halo: the dark outline bled into the glyph at menu bar size
-            // and read as grey. The bolt carries its own alpha instead.
-            draw_glyph_centered(BOLT_ICON, 8.0, color, track_x + BAR_TRACK_WIDTH / 2.0);
+        if let Some(image) = &leading {
+            let size = image.size();
+            image.drawInRect(NSRect {
+                origin: NSPoint {
+                    x: lead_x,
+                    y: (BAR_IMAGE_HEIGHT - size.height) / 2.0,
+                },
+                size,
+            });
         }
 
         objc2::runtime::Bool::YES
@@ -614,62 +545,33 @@ fn bar_image(spec: &BarSpec, pad: BarPad) -> Retained<NSImage> {
     image
 }
 
-fn glyph_attrs(
-    font_size: f64,
-    color: Option<&NSColor>,
-) -> Retained<NSMutableDictionary<NSString, AnyObject>> {
+fn styled_text(text: &str, font_size: f64, color: &NSColor) -> Retained<NSAttributedString> {
     let attrs = NSMutableDictionary::<NSString, AnyObject>::new();
     let font = NSFont::systemFontOfSize(font_size);
     unsafe {
         attrs.setObject_forKey(&font, ProtocolObject::from_ref(NSFontAttributeName));
-        if let Some(color) = color {
-            attrs.setObject_forKey(
-                color,
-                ProtocolObject::from_ref(NSForegroundColorAttributeName),
-            );
-        }
-    }
-    attrs
-}
-
-/// Laid-out size of a glyph, measurable outside a drawing context so image
-/// geometry can be derived from it.
-fn glyph_size(glyph: &str, font_size: f64) -> NSSize {
-    let attrs = glyph_attrs(font_size, None);
-    unsafe { NSString::from_str(glyph).sizeWithAttributes(Some(&attrs)) }
-}
-
-fn draw_glyph_centered(glyph: &str, font_size: f64, color: &NSColor, center_x: f64) {
-    let attrs = glyph_attrs(font_size, Some(color));
-    let text = NSString::from_str(glyph);
-    let size = glyph_size(glyph, font_size);
-    let origin = NSPoint {
-        x: center_x - size.width / 2.0,
-        y: (BAR_IMAGE_HEIGHT - size.height) / 2.0,
-    };
-    unsafe { text.drawAtPoint_withAttributes(origin, Some(&attrs)) };
-}
-
-fn state_color(info: &BatteryInfo) -> Option<Retained<NSColor>> {
-    match info.state {
-        BatteryState::Charging => Some(NSColor::systemGreenColor()),
-        BatteryState::Discharging if info.percent < LOW_BATTERY_THRESHOLD => {
-            Some(NSColor::systemRedColor())
-        }
-        _ if info.low_power_mode => Some(NSColor::systemYellowColor()),
-        _ => None,
+        attrs.setObject_forKey(
+            color,
+            ProtocolObject::from_ref(NSForegroundColorAttributeName),
+        );
+        NSAttributedString::initWithString_attributes(
+            NSAttributedString::alloc(),
+            &NSString::from_str(text),
+            Some(&attrs),
+        )
     }
 }
 
-// One formatter for every status style, style preview and dropdown readout.
-// A rounded zero has no direction; idle does not imply charging just because
-// the adapter is connected.
-fn power_text(info: &BatteryInfo) -> String {
-    let magnitude = if info.watts >= 10.0 {
+fn power_magnitude(info: &BatteryInfo) -> String {
+    if info.watts >= 10.0 {
         format!("{:.0}", info.watts)
     } else {
         format!("{:.1}", info.watts)
-    };
+    }
+}
+
+fn power_text(info: &BatteryInfo) -> String {
+    let magnitude = power_magnitude(info);
     let prefix = if magnitude == "0.0" {
         ""
     } else {
@@ -682,120 +584,147 @@ fn power_text(info: &BatteryInfo) -> String {
     format!("{prefix}{magnitude}w")
 }
 
-fn status_icon(info: &BatteryInfo) -> &'static str {
-    match info.state {
-        BatteryState::Charging => BOLT_ICON,
-        _ if info.percent < LOW_BATTERY_THRESHOLD => LOW_BATTERY_ICON,
-        _ => BATTERY_ICON,
-    }
-}
-
-fn neutral_bar(percent: i32) -> Option<BarSpec> {
-    Some(BarSpec {
-        percent,
-        fill: None,
-        bolt: None,
-        leading_bolt: None,
-    })
-}
-
-/// One template image keeps the icon and two text rows centered together.
-/// The same image is tinted for the submenu preview. A 22 pt canvas fits the
-/// native status item; the two rows retain the design's 11/9 pt type sizes.
-fn icon_power_image(info: &BatteryInfo) -> Retained<NSImage> {
-    let ink = NSColor::blackColor();
-    let symbol = match info.state {
-        BatteryState::Charging => "bolt.fill",
-        _ if info.percent < LOW_BATTERY_THRESHOLD => "battery.0percent",
-        _ => "battery.100percent",
+fn menu_lines(info: &BatteryInfo) -> (String, Option<String>) {
+    let (action, target) = match info.state {
+        BatteryState::Charging => ("Charging", "full"),
+        BatteryState::Discharging => ("Discharging", "empty"),
+        BatteryState::Idle => {
+            let status = if info.percent == 100 {
+                "Fully charged".to_string()
+            } else {
+                format!("Not charging · {}%", info.percent)
+            };
+            return (status, None);
+        }
     };
-    // Named symbols do not depend on the system font exposing private-use
-    // SF Symbols codepoints (which can render as missing-glyph boxes).
-    let icon = NSImage::imageWithSystemSymbolName_accessibilityDescription(
-        &NSString::from_str(symbol),
-        None,
-    )
-    .expect("standard battery/bolt SF Symbol");
-    let configuration =
-        NSImageSymbolConfiguration::configurationWithPointSize_weight(16.0, unsafe {
-            NSFontWeightRegular
-        });
-    let icon = icon
-        .imageWithSymbolConfiguration(&configuration)
-        .unwrap_or(icon);
-    let percent = NSString::from_str(&format!("{}%", info.percent));
-    let power = NSString::from_str(&power_text(info));
-    let percent_attrs = glyph_attrs(11.0, Some(&ink));
-    let power_attrs = glyph_attrs(9.0, Some(&ink));
-    let icon_size = icon.size();
-    let percent_size = unsafe { percent.sizeWithAttributes(Some(&percent_attrs)) };
-    let power_size = unsafe { power.sizeWithAttributes(Some(&power_attrs)) };
-    let text_x = icon_size.width + 5.0;
+    let status = format!("{action} at {}w", power_magnitude(info));
+    let estimate = info
+        .time_remaining
+        .as_ref()
+        .map(|time| format!("{time} until {target}"));
+    (status, estimate)
+}
+
+fn update_menu_lines(info: &BatteryInfo, info_status: &NSMenuItem, info_time: &NSMenuItem) {
+    let (status, estimate) = menu_lines(info);
+    info_status.setTitle(&NSString::from_str(&status));
+    if let Some(time) = &estimate {
+        info_time.setTitle(&NSString::from_str(time));
+    }
+    info_time.setHidden(estimate.is_none());
+}
+
+/// Icon and Text and Icon and Power already include the percentage. The same
+/// single-line percentage also takes the bolt's place beside a low bar.
+fn icon_text_image(info: &BatteryInfo, with_power: bool) -> Retained<NSImage> {
+    let indicator = Indicator::for_reading(info);
+    let icon = indicator.bolt(if with_power { 16.0 } else { 12.0 });
+    let ink = if indicator == Indicator::LowPercent {
+        NSColor::systemRedColor()
+    } else {
+        NSColor::labelColor()
+    };
+    let percent = styled_text(
+        &format!("{}%", info.percent),
+        if with_power { 11.0 } else { 13.0 },
+        &ink,
+    );
+    let power = with_power.then(|| styled_text(&power_text(info), 9.0, &ink));
+    let text_width = percent
+        .size()
+        .width
+        .max(power.as_ref().map_or(0.0, |text| text.size().width));
+    let text_x = icon
+        .as_ref()
+        .map_or(0.0, |image| image.size().width + INDICATOR_GAP);
     let size = NSSize {
-        width: (text_x + percent_size.width.max(power_size.width)).ceil(),
-        height: 22.0,
+        width: (text_x + text_width).ceil(),
+        height: if with_power { 22.0 } else { BAR_IMAGE_HEIGHT },
     };
     let handler = block2::RcBlock::new(move |_bounds: NSRect| -> objc2::runtime::Bool {
-        unsafe {
+        if let Some(icon) = &icon {
             icon.drawInRect(NSRect {
                 origin: NSPoint {
                     x: 0.0,
-                    y: (size.height - icon_size.height) / 2.0,
+                    y: (size.height - icon.size().height) / 2.0,
                 },
-                size: icon_size,
+                size: icon.size(),
             });
-            percent.drawAtPoint_withAttributes(
-                NSPoint {
-                    x: text_x,
-                    y: size.height - percent_size.height,
-                },
-                Some(&percent_attrs),
-            );
-            power.drawAtPoint_withAttributes(NSPoint { x: text_x, y: 0.0 }, Some(&power_attrs));
+        }
+        let y = size.height - percent.size().height;
+        percent.drawAtPoint(NSPoint {
+            x: text_x,
+            y: if with_power { y } else { y / 2.0 },
+        });
+        if let Some(text) = &power {
+            text.drawAtPoint(NSPoint { x: text_x, y: 0.0 });
         }
         objc2::runtime::Bool::YES
     });
-    let image = NSImage::imageWithSize_flipped_drawingHandler(size, false, &handler);
-    image.setTemplate(true);
-    image
+    NSImage::imageWithSize_flipped_drawingHandler(size, false, &handler)
 }
 
-fn smart_title(info: &BatteryInfo, accent: &Accent, with_timer: bool) -> TitleSpec {
-    let bar_fill = state_color(info);
-    let accented = |text: String| match &bar_fill {
+fn bar_spec(info: &BatteryInfo, with_indicator: bool) -> BarSpec {
+    let indicator = Indicator::for_reading(info);
+    let leading = with_indicator.then(|| {
+        indicator
+            .bolt(11.0)
+            .unwrap_or_else(|| icon_text_image(info, false))
+    });
+    let fill = if indicator == Indicator::LowPercent {
+        Some(NSColor::systemRedColor())
+    } else {
+        leading.as_ref().map(|_| NSColor::labelColor())
+    };
+    BarSpec {
+        percent: info.percent,
+        fill,
+        leading,
+    }
+}
+
+fn smart_title(info: &BatteryInfo, with_timer: bool) -> TitleSpec {
+    let mut bar = bar_spec(info, true);
+    if info.low_power_mode && info.percent > LOW_BATTERY_THRESHOLD {
+        bar.fill = Some(NSColor::systemYellowColor());
+    }
+    let accented = |text: String| match &bar.fill {
         Some(color) => Run::colored(text, color.clone()),
         None => Run::plain(text),
     };
 
     let mut runs = vec![accented(power_text(info))];
-    if with_timer {
-        if let Some(time) = &info.time_remaining {
-            runs.push(Run::colored(
-                " · ".to_string(),
-                NSColor::tertiaryLabelColor(),
-            ));
-            runs.push(Run {
-                monospaced: true,
-                ..Run::colored(time.clone(), NSColor::secondaryLabelColor())
-            });
-        }
+    if with_timer
+        && info.state != BatteryState::Idle
+        && let Some(time) = &info.time_remaining
+    {
+        runs.push(Run::colored(
+            " · ".to_string(),
+            NSColor::tertiaryLabelColor(),
+        ));
+        runs.push(Run {
+            monospaced: true,
+            ..Run::colored(time.clone(), NSColor::secondaryLabelColor())
+        });
     }
 
     TitleSpec {
         image: None,
         runs,
-        bar: Some(BarSpec {
-            percent: info.percent,
-            fill: bar_fill,
-            bolt: accent.charging.then(|| accent.bolt_color.clone()),
-            leading_bolt: None,
-        }),
+        bar: Some(bar),
         bar_on_left: true,
     }
 }
 
-fn title_spec(info: &BatteryInfo, style: LayoutStyle, accent: &Accent) -> TitleSpec {
-    let percent = format!("{}%", info.percent);
+fn title_spec(info: &BatteryInfo, style: LayoutStyle) -> TitleSpec {
+    let percent = || {
+        let text = format!("{}%", info.percent);
+        if info.percent <= LOW_BATTERY_THRESHOLD {
+            Run::colored(text, NSColor::systemRedColor())
+        } else {
+            Run::plain(text)
+        }
+    };
     let text_only = |runs: Vec<Run>| TitleSpec {
         image: None,
         runs,
@@ -803,15 +732,16 @@ fn title_spec(info: &BatteryInfo, style: LayoutStyle, accent: &Accent) -> TitleS
         bar_on_left: true,
     };
 
-    let mut spec = match style {
-        LayoutStyle::Text => text_only(vec![Run::plain(percent)]),
-        LayoutStyle::IconText => {
-            text_only(vec![Run::plain(format!("{} {percent}", status_icon(info)))])
-        }
+    match style {
+        LayoutStyle::Text => text_only(vec![percent()]),
+        LayoutStyle::IconText | LayoutStyle::IconPower => TitleSpec {
+            image: Some(icon_text_image(info, style == LayoutStyle::IconPower)),
+            ..text_only(Vec::new())
+        },
         LayoutStyle::BarText => TitleSpec {
             image: None,
-            runs: vec![Run::plain(percent)],
-            bar: neutral_bar(info.percent),
+            runs: vec![percent()],
+            bar: Some(bar_spec(info, false)),
             bar_on_left: true,
         },
         // Bolt and bar are one image, so the button has nothing to centre but
@@ -819,42 +749,30 @@ fn title_spec(info: &BatteryInfo, style: LayoutStyle, accent: &Accent) -> TitleS
         LayoutStyle::IconBar => TitleSpec {
             image: None,
             runs: Vec::new(),
-            bar: Some(BarSpec {
-                leading_bolt: Some(accent.bolt_color.clone()),
-                ..neutral_bar(info.percent).unwrap()
-            }),
+            bar: Some(bar_spec(info, true)),
             bar_on_left: true,
         },
         LayoutStyle::PercentBar => TitleSpec {
             image: None,
-            runs: vec![Run::plain(percent)],
-            bar: neutral_bar(info.percent),
+            runs: vec![percent()],
+            bar: Some(bar_spec(info, false)),
             bar_on_left: false,
         },
         LayoutStyle::Bar => TitleSpec {
             image: None,
             runs: Vec::new(),
-            bar: neutral_bar(info.percent),
+            bar: Some(bar_spec(info, false)),
             bar_on_left: true,
         },
         LayoutStyle::BarPower => TitleSpec {
             image: None,
             runs: vec![Run::plain(power_text(info))],
-            bar: neutral_bar(info.percent),
+            bar: Some(bar_spec(info, false)),
             bar_on_left: true,
         },
-        LayoutStyle::SmartBar => smart_title(info, accent, false),
-        LayoutStyle::SmartBarTimer => smart_title(info, accent, true),
-        LayoutStyle::IconPower => TitleSpec {
-            image: Some(icon_power_image(info)),
-            ..text_only(Vec::new())
-        },
-    };
-
-    if let Some(bar) = spec.bar.as_mut() {
-        accent.apply_to_bar(bar);
+        LayoutStyle::SmartBar => smart_title(info, false),
+        LayoutStyle::SmartBarTimer => smart_title(info, true),
     }
-    spec
 }
 
 /// Everything the drawn widget depends on, at the precision it is drawn:
@@ -894,8 +812,7 @@ impl DrawKey {
 struct Ui {
     status_item: Retained<NSStatusItem>,
     info_status: Retained<NSMenuItem>,
-    info_power: Retained<NSMenuItem>,
-    info_health: Retained<NSMenuItem>,
+    info_time: Retained<NSMenuItem>,
     lpm_item: Retained<NSMenuItem>,
     style_items: Vec<Retained<NSMenuItem>>,
     style: LayoutStyle,
@@ -963,9 +880,9 @@ impl Widget {
             menu.addItem(&item);
             item
         };
-        let info_status = info_item("Battery: —");
-        let info_power = info_item("Power draw: —");
-        let info_health = info_item("Health: —");
+        let info_status = info_item("Reading battery…");
+        let info_time = info_item("");
+        info_time.setHidden(true);
         menu.addItem(&NSMenuItem::separatorItem(mtm));
 
         let style_menu = NSMenu::new(mtm);
@@ -1014,8 +931,7 @@ impl Widget {
         *self.ivars().borrow_mut() = Some(Ui {
             status_item,
             info_status,
-            info_power,
-            info_health,
+            info_time,
             lpm_item,
             style_items,
             style: load_style(),
@@ -1072,31 +988,7 @@ impl Widget {
         let ivars = self.ivars().borrow();
         let Some(ui) = ivars.as_ref() else { return };
 
-        let mut status_line = format!("Battery: {}%", info.percent);
-        match (info.state, &info.time_remaining) {
-            (BatteryState::Charging, Some(time)) => {
-                status_line += &format!(" — {time} until full");
-            }
-            (BatteryState::Discharging, Some(time)) => {
-                status_line += &format!(" — {time} remaining");
-            }
-            (BatteryState::Idle, _) if info.on_ac => status_line += " — charged",
-            _ => {}
-        }
-        let source = if info.on_ac {
-            "power adapter"
-        } else {
-            "battery"
-        };
-        ui.info_status.setTitle(&NSString::from_str(&status_line));
-        ui.info_power.setTitle(&NSString::from_str(&format!(
-            "Power draw: {} ({source})",
-            power_text(&info)
-        )));
-        ui.info_health.setTitle(&NSString::from_str(&format!(
-            "Health: {}% · {} cycles",
-            info.health_percent, info.cycle_count
-        )));
+        update_menu_lines(&info, &ui.info_status, &ui.info_time);
         ui.lpm_item
             .setTitle(&NSString::from_str(if info.low_power_mode {
                 "Low Power Mode: On"
@@ -1146,7 +1038,7 @@ impl Widget {
             (info, ui.style)
         };
 
-        let spec = title_spec(&info, style, &Accent::new(&info));
+        let spec = title_spec(&info, style);
         let title = attributed_title(&spec.runs);
 
         let ivars = self.ivars().borrow();
@@ -1154,6 +1046,10 @@ impl Widget {
         let Some(button) = ui.status_item.button(MainThreadMarker::new().unwrap()) else {
             return;
         };
+        button.setToolTip(Some(&NSString::from_str(&format!(
+            "Battery: {}% · Health: {}% · {} cycles",
+            info.percent, info.health_percent, info.cycle_count
+        ))));
         button.setAttributedTitle(&title);
         if let Some(image) = &spec.image {
             button.setImage(Some(image));
@@ -1271,15 +1167,52 @@ mod tests {
     }
 
     #[test]
-    fn icon_tracks_charging_and_low_battery() {
-        let mut info = reading(BatteryState::Discharging, 6.2);
-        assert_eq!(status_icon(&info), BATTERY_ICON);
-        info.percent = 7;
-        assert_eq!(status_icon(&info), LOW_BATTERY_ICON);
-        info.state = BatteryState::Charging;
-        assert_eq!(status_icon(&info), BOLT_ICON);
-        info.state = BatteryState::Idle;
+    fn indicator_follows_actual_charge_state_until_low() {
+        for (state, expected) in [
+            (BatteryState::Charging, Indicator::YellowBolt),
+            (BatteryState::Discharging, Indicator::GreyBolt),
+            (BatteryState::Idle, Indicator::GreyBolt),
+        ] {
+            let mut info = reading(state, 18.0);
+            info.on_ac = true;
+            for percent in [100, 61, 60, 9, 8, 1, 0, 9] {
+                info.percent = percent;
+                assert_eq!(
+                    Indicator::for_reading(&info),
+                    if percent <= 8 {
+                        Indicator::LowPercent
+                    } else {
+                        expected
+                    }
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn menu_names_the_direction_and_target_without_power_signs() {
+        let mut info = reading(BatteryState::Charging, 18.2);
+        info.time_remaining = Some("0:20".into());
+        assert_eq!(
+            menu_lines(&info),
+            ("Charging at 18w".into(), Some("0:20 until full".into()))
+        );
+        info.state = BatteryState::Discharging;
+        info.watts = 40.0;
+        assert_eq!(
+            menu_lines(&info),
+            ("Discharging at 40w".into(), Some("0:20 until empty".into()))
+        );
+        info.time_remaining = None;
+        info.watts = 4.3;
+        assert_eq!(menu_lines(&info), ("Discharging at 4.3w".into(), None));
+    }
+
+    #[test]
+    fn idle_has_no_rate_or_estimate() {
+        let mut info = reading(BatteryState::Idle, 0.0);
+        assert_eq!(menu_lines(&info), ("Not charging · 72%".into(), None));
         info.percent = 100;
-        assert_eq!(status_icon(&info), BATTERY_ICON);
+        assert_eq!(menu_lines(&info), ("Fully charged".into(), None));
     }
 }
