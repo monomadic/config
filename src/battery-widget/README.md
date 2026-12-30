@@ -26,7 +26,7 @@ Pick from the Style submenu; persisted to `~/.config/battery-widget/style`.
 
 The bolt is grey when discharging or idle and yellow while actively charging.
 At **8% or lower**, a red percentage replaces the bolt even while charging.
-Styles that already show a percentage display it once. Bars measure 30 × 6
+Styles that already show a percentage display it once. Bars measure 24 × 6
 points and turn red at the same threshold. Above it, Smart Bar uses yellow
 for the bar and wattage in Low Power Mode.
 

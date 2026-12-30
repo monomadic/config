@@ -35,7 +35,7 @@ const UPDATE_INTERVAL_SECONDS: f64 = 10.0;
 // so the content ends up sitting left of centre in its capsule. BAR_OUTER_PAD
 // is transparent padding added to the image's outer edge (away from the text)
 // to cancel that out.
-const BAR_TRACK_WIDTH: f64 = 30.0;
+const BAR_TRACK_WIDTH: f64 = 24.0;
 const BAR_OUTER_PAD: f64 = 3.0;
 const BAR_IMAGE_HEIGHT: f64 = 16.0;
 const BAR_HEIGHT: f64 = 6.0;
