@@ -4,71 +4,167 @@ tab2chordpro: Convert guitar tab chord-over-lyric format to ChordPro v6.
 
 Usage:
     tab2chordpro.py < input.txt > output.chordpro
+    tab2chordpro.py --html < clipboard.html > output.chordpro
     tab2chordpro.py input.txt output.chordpro
 """
 
-import sys
+import argparse
 import re
-from typing import List, Tuple, Optional
+import sys
+from html.parser import HTMLParser
+from typing import List, Tuple
+
+
+class UltimateGuitarHTML(HTMLParser):
+    """Read the copied page without depending on generated CSS class names."""
+
+    def __init__(self):
+        super().__init__()
+        self.heading = []
+        self.artist = []
+        self.header = []
+        self.body = []
+        self.widget = []
+        self.labels = set()
+        self.in_heading = self.in_artist = self.in_code = self.in_chart = False
+        self.complete = False
+        self.div_depth = 0
+
+    def handle_starttag(self, tag, attrs):
+        if self.complete:
+            return
+        if self.in_chart:
+            # The rating widget's close button lives *inside* the pre.
+            if tag == 'div':
+                self.div_depth += 1
+            elif tag == 'br' and not self.div_depth:
+                self.body.append('\n')
+            elif tag == 'span' and not self.div_depth:
+                name = dict(attrs).get('data-name')
+                if name:
+                    self.labels.add(name)
+        elif tag == 'h1':
+            self.in_heading = True
+        elif tag == 'a' and self.heading and not self.artist:
+            self.in_artist = '/artist/' in (dict(attrs).get('href') or '')
+        elif tag == 'code':
+            self.in_code = True
+        elif tag == 'pre' and self.in_code:
+            self.in_chart = True
+
+    def handle_endtag(self, tag):
+        if tag == 'h1':
+            self.in_heading = False
+        elif tag == 'a':
+            self.in_artist = False
+        elif tag == 'code':
+            self.in_code = False
+        elif tag == 'div' and self.div_depth:
+            self.div_depth -= 1
+        elif tag == 'pre' and self.in_chart:
+            self.in_chart = False
+            self.complete = True
+
+    def handle_data(self, data):
+        if self.complete:
+            return
+        if self.in_chart:
+            target = self.widget if self.div_depth else self.body
+            target.append(data)
+        elif self.in_heading:
+            self.heading.append(data)
+        elif self.in_artist:
+            self.artist.append(data)
+        elif self.artist:
+            self.header.append(data)
+
 
 class Tab2ChordPro:
     def __init__(self):
         self.lines = []
+        self.header = []
+        self.labels = set()
         self.metadata = {}
         self.output = []
         self._open = None  # currently open ChordPro environment, if any
 
-    def read_input(self, text: str) -> None:
-        """Parse input text into lines, dropping the page chrome after the tab.
+    _KIND = r'\s+(?:Ukulele Chords|Chords|Bass Tab|Tab)(?:\s+\(ver \d+\))?'
+    _HEADING = re.compile(r'^(.*?)' + _KIND + r'\s+by\s+(.+)$', re.I)
+    _FOOTER = re.compile(
+        r'^(?:Last update:.*|Please, rate this tab|Related tabs|More Versions|'
+        r'Strumming pattern|Ultimate-Guitar\.com)$', re.I
+    )
+    _TAB = re.compile(r'^\s*(?:[A-Ga-g][#b]?)?\|[-\dXx|]+[-\d]')
+    _SECTION = re.compile(r'^\[([^\[\]]+)\]$')
 
-        A full-page paste from Ultimate Guitar ends the tab with a line
-        holding nothing but ``X`` (the close button of the rating widget);
-        everything after it is ratings, comments, related tabs and footer
-        links. ``X`` is not a chord and never appears alone in a chart, so
-        that line is a reliable end-of-song marker.
-        """
-        lines = text.split('\n')
+    def read_html(self, text: str) -> bool:
+        """Return False for unrelated, incomplete or empty HTML so the caller can use text."""
+        page = UltimateGuitarHTML()
+        page.feed(text)
+        page.close()
+        title = ' '.join(''.join(page.heading).split())
+        artist = ' '.join(''.join(page.artist).split())
+        if not (page.complete and title and artist):
+            return False
+        # A layout that wraps actual music in divs needs the plain-text path.
+        if ''.join(page.widget).strip() not in ('', 'X'):
+            return False
+        title = re.sub(self._KIND + '$', '', title, flags=re.I)
+        self.metadata.update(title=title.removeprefix('Official '), artist=artist)
+        self.header = [' '.join(page.header)]
+        self.labels = page.labels
+        self.lines = ''.join(page.body).expandtabs().splitlines()
+        return any(self.is_chord_line(line) or self._TAB.match(line) for line in self.lines)
+
+    def read_input(self, text: str) -> None:
+        """Separate the Ultimate Guitar page from its preformatted chart."""
+        lines = [line.expandtabs() for line in text.splitlines()]
+        # Strip the rating widget only when there is evidence of a footer.
+        # A standalone X in the music isn't a reliable boundary.
         for i, line in enumerate(lines):
-            if line.strip() == 'X':
+            if self._FOOTER.fullmatch(line.strip()) or (
+                    line.strip() == 'Rating' and i and lines[i - 1].strip() == 'X'):
+                while i and not lines[i - 1].strip():
+                    i -= 1
+                if i and lines[i - 1].strip() == 'X':
+                    i -= 1
                 lines = lines[:i]
                 break
-        self.lines = lines
+
+        # Only scan for controls before the music. Keep the author's notes
+        # between the last control and the first section.
+        start = 0
+        for i, line in enumerate(lines):
+            s = line.strip()
+            if self._SECTION.fullmatch(s) or self._TAB.match(s) or self.is_chord_line(s):
+                break
+            heading = self._HEADING.fullmatch(s)
+            if heading:
+                self.metadata.update(title=heading[1].removeprefix('Official '), artist=heading[2])
+                start = i + 1
+            elif not self.metadata and '[' not in s and (' by ' in s or (i and s.startswith('by '))):
+                title, _, artist = s.partition(' by ')
+                if s.startswith('by '):
+                    title, artist = lines[i - 1].strip(), s[3:]
+                title = re.sub(self._KIND + '$', '', title, flags=re.I)
+                self.metadata.update(title=title.removeprefix('Official '), artist=artist.strip())
+                start = i + 1
+            elif s == 'Transpose' or re.search(r'\d views|^Author:|^(?:Tuning|Capo|Key|Tempo|Speed):', s):
+                start = i + 1
+        self.header = lines[:start]
+        self.lines = lines[start:]
 
     def extract_metadata(self) -> None:
-        """Extract Key, Capo, Tempo, Title, Artist from header lines."""
-        for i, line in enumerate(self.lines[:30]):  # Only check first 30 lines
-            # Title/Artist: "Song Title by Artist" or "Song Title" on one line, "by Artist" on next
-            if ' by ' in line and '[' not in line:
-                # Format: "Song Title by Artist"
-                parts = line.split(' by ')
-                title = parts[0].strip().replace('Official ', '').replace('Chords', '').strip()
-                artist = parts[1].strip() if len(parts) > 1 else None
-                if title and len(title) > 2:
-                    self.metadata['title'] = title
-                if artist:
-                    self.metadata['artist'] = artist
-            elif line.strip().startswith('by ') and '[' not in line:
-                # Format: previous line is title, this line is "by Artist"
-                if i > 0:
-                    prev = self.lines[i-1].strip().replace('Official ', '').replace('Chords', '').strip()
-                    if prev and len(prev) > 2 and '[' not in prev:
-                        self.metadata['title'] = prev
-                artist = line.strip()[3:].strip()  # Remove "by "
-                if artist:
-                    self.metadata['artist'] = artist
-
+        """Read metadata only from the header, never from lyrics or comments."""
+        for line in self.header:
             if 'Key:' in line:
                 match = re.search(r'Key:\s*([A-G][#b]?m?)', line)
                 if match:
                     self.metadata['key'] = match.group(1)
 
-            if 'Capo:' in line or 'capo' in line.lower():
-                if 'no capo' in line.lower():
-                    pass
-                else:
-                    match = re.search(r'(\d+)(?:st|nd|rd|th)?', line)
-                    if match:
-                        self.metadata['capo'] = match.group(1)
+            capo = re.search(r'Capo:?\s*(\d+)', line, re.I)
+            if capo:
+                self.metadata['capo'] = capo[1]
 
             if 'Tempo:' in line:
                 match = re.search(r'Tempo:\s*(\d+)', line)
@@ -78,7 +174,7 @@ class Tab2ChordPro:
             if 'Tuning:' in line:
                 # "Tuning: E A D G B E" — a row of note names, possibly with
                 # accidentals (Drop D: "D A D G B E", half-step down: "Eb Ab ...").
-                match = re.search(r'Tuning:\s*((?:[A-G][#b]?\s*){4,8})\s*$', line)
+                match = re.search(r'Tuning:\s*((?:[A-G][#b]?(?:\s+|$)){4,8})', line)
                 if match:
                     self.metadata['tuning'] = ' '.join(match.group(1).split())
 
@@ -88,39 +184,32 @@ class Tab2ChordPro:
         r'(?:sus\d?)?(?:add\d+)?(?:[b#]\d+)*(?:/[A-G][#b]?)?$'
     )
 
+    def chord_row(self, line: str):
+        """Keep original columns, including spaces before voicing markers."""
+        chords = []
+        repeat = ''
+        for m in re.finditer(r'\S+', line):
+            token = m[0]
+            if repeat:
+                return None
+            # Only some chords have data-name spans. Accept their spellings
+            # alongside ordinary chord tokens, using the visible text's columns.
+            name = token.rstrip('*')
+            if self._CHORD_TOKEN.fullmatch(name) or name in self.labels:
+                chords.append((token, m.start()))
+            elif chords and token == '*':
+                chord, col = chords[-1]
+                chords[-1] = (chord + '*', col)
+            elif chords and re.fullmatch(r'[xX]\d+', token):
+                repeat = token
+            else:
+                return None
+        return (chords, repeat) if chords else None
+
     def is_chord_line(self, line: str) -> bool:
-        """A chord line is one whose every token is a complete chord.
+        return self.chord_row(line) is not None
 
-        This treats a lone chord (``F``, ``Bb``) the same as a row of them,
-        and never mistakes a lyric that merely contains chord letters for a
-        chord line.
-        """
-        stripped = line.strip()
-        if not stripped:
-            return False
-        if stripped.startswith('[') and stripped.endswith(']'):
-            return False
-        if any(x in stripped for x in [' by ', 'Tuning:', 'Key:', 'views', 'saves']):
-            return False
-
-        tokens = stripped.split()
-        return bool(tokens) and all(self._CHORD_TOKEN.match(t) for t in tokens)
-
-    def extract_chords_with_positions(self, chord_line: str) -> List[Tuple[str, int]]:
-        """Extract chord names and their column positions.
-
-        Tokenise on whitespace and match each token as a *whole* chord. An
-        unanchored search would stop at the first satisfiable prefix, which
-        turned ``Dmaj7`` into ``Dm`` (the alternation tried ``m`` before
-        ``maj`` and nothing forced it to consume the rest of the token).
-        """
-        return [
-            (m.group(0), m.start())
-            for m in re.finditer(r'\S+', chord_line)
-            if self._CHORD_TOKEN.match(m.group(0))
-        ]
-
-    def merge_chord_lyric(self, chord_line: str, lyric_line: str) -> str:
+    def merge_chord_lyric(self, chords: List[Tuple[str, int]], lyric_line: str) -> str:
         """Merge chord line with lyric line by monospaced column position.
 
         Chord and lyric lines are assumed to share a monospaced coordinate
@@ -129,10 +218,6 @@ class Tab2ChordPro:
         start of that word; chords landing on whitespace attach to the next
         word; chords past the end of the lyric are appended at the end.
         """
-        chords = self.extract_chords_with_positions(chord_line)
-        if not chords:
-            return lyric_line.rstrip()
-
         # Absolute columns matter, so don't strip leading whitespace.
         result = lyric_line.rstrip()
         end = len(result)
@@ -176,69 +261,58 @@ class Tab2ChordPro:
 
     def process(self) -> None:
         """Process lines and build ChordPro output."""
-        # Find first section header to skip everything before it
-        first_section = -1
-        for i, line in enumerate(self.lines):
-            if line.strip().startswith('[') and line.strip().endswith(']') and not self.is_chord_line(line.strip()):
-                first_section = i
-                break
-
-        start_idx = max(0, first_section) if first_section >= 0 else 0
-        i = start_idx
-
+        i = 0
+        in_notes = True
         while i < len(self.lines):
             line = self.lines[i]
             stripped = line.strip()
-
-            # Skip remaining header-like lines
-            if first_section < 0 or i < first_section:
-                if any(x in line for x in ['views', 'saves', 'Tuning:', 'Tempo:', 'Transpose', 'Official', 'Key:', 'Capo:', 'by ']):
-                    i += 1
-                    continue
-                if not stripped or len(stripped) < 3:
-                    i += 1
-                    continue
-
-            # Empty line
-            if not stripped:
-                if self.output and self.output[-1] != '':
-                    self.output.append('')
-                i += 1
-                continue
-
-            # Section header: [Verse 1], [Chorus], etc
-            if stripped.startswith('[') and stripped.endswith(']') and not self.is_chord_line(stripped):
-                section = stripped[1:-1]
-                self._open_section(section)
-                i += 1
-                continue
-
-            # Chord line followed by lyric line
-            if self.is_chord_line(stripped) and i + 1 < len(self.lines):
-                next_line = self.lines[i + 1]
-                next_stripped = next_line.strip()
-
-                if next_stripped and not self.is_chord_line(next_stripped):
-                    # Chord-over-lyric pair. Pass the RAW lines so the
-                    # monospaced column alignment is preserved.
-                    merged = self.merge_chord_lyric(line, next_line)
-                    self.output.append(merged)
-                    i += 2
-                    continue
-
-            # Chord-only line (no following lyric)
-            if self.is_chord_line(stripped):
-                chords = self.extract_chords_with_positions(stripped)
-                if chords:
-                    chord_str = ' '.join([f'[{c[0]}]' for c in chords])
-                    self.output.append(chord_str)
-                i += 1
-                continue
-
-            # Regular lyric line
-            if stripped:
-                self.output.append(stripped)
             i += 1
+            if not stripped:
+                if self.output and self.output[-1]:
+                    self.output.append('')
+                continue
+
+            section = self._SECTION.fullmatch(stripped)
+            if section:
+                in_notes = False
+                self._open_section(section[1])
+                continue
+
+            if self._TAB.match(line):
+                in_notes = False
+                self._close_section()
+                self.output.append('{start_of_tab}')
+                self.output.append(line.rstrip())
+                while i < len(self.lines) and self._TAB.match(self.lines[i]):
+                    self.output.append(self.lines[i].rstrip())
+                    i += 1
+                self.output.append('{end_of_tab}')
+                continue
+
+            row = self.chord_row(line)
+            if row:
+                in_notes = False
+                chords, repeat = row
+                following = self.lines[i] if i < len(self.lines) else ''
+                if (not repeat and following.strip() and not self.is_chord_line(following)
+                        and not self._SECTION.fullmatch(following.strip())
+                        and not self._TAB.match(following)
+                        and not following.strip().startswith(('***', '| '))):
+                    self.output.append(self.merge_chord_lyric(chords, following))
+                    i += 1
+                else:
+                    markers = [f'[{c}]' for c, _ in chords]
+                    if repeat:
+                        markers.append(f'[*{repeat}]')
+                    self.output.append(' '.join(markers))
+                continue
+
+            if re.fullmatch(r'\*{4,}', stripped):
+                continue
+            if (in_notes and self.header) or stripped.startswith('| '):
+                self.output.append(f'{{comment: {stripped}}}')
+            else:
+                self.output.append(stripped)
 
         # Close whatever section is still open at the end of the song.
         self._close_section()
@@ -318,27 +392,32 @@ class Tab2ChordPro:
 
 
 def main():
-    if len(sys.argv) > 1:
-        # Read from file
-        input_file = sys.argv[1]
-        with open(input_file, 'r') as f:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--html', action='store_true', help='expect a copied Ultimate Guitar page')
+    parser.add_argument('input', nargs='?')
+    parser.add_argument('output', nargs='?')
+    args = parser.parse_args()
+    if args.input:
+        with open(args.input, 'r') as f:
             text = f.read()
     else:
         # Read from stdin
         text = sys.stdin.read()
 
     converter = Tab2ChordPro()
-    converter.read_input(text)
+    if args.html:
+        if not converter.read_html(text):
+            sys.exit(1)
+    else:
+        converter.read_input(text)
     converter.extract_metadata()
     converter.process()
     converter.add_metadata_header()
 
-    if len(sys.argv) > 2:
-        # Write to output file
-        output_file = sys.argv[2]
-        with open(output_file, 'w') as f:
+    if args.output:
+        with open(args.output, 'w') as f:
             f.write(converter.get_output())
-        print(f'Written to {output_file}', file=sys.stderr)
+        print(f'Written to {args.output}', file=sys.stderr)
     else:
         # Write to stdout
         print(converter.get_output(), end='')
