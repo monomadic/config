@@ -96,6 +96,7 @@ class Tab2ChordPro:
     )
     _TAB = re.compile(r'^\s*(?:[A-Ga-g][#b]?)?\|[-\dXx|]+[-\d]')
     _SECTION = re.compile(r'^\[([^\[\]]+)\]$')
+    _TRANSPOSE = re.compile(r'(?<!\S)Tr\.\s*([+−-]?\d{1,2})(?!\S)')
 
     def read_html(self, text: str) -> bool:
         """Return False for unrelated, incomplete or empty HTML so the caller can use text."""
@@ -149,14 +150,22 @@ class Tab2ChordPro:
                 title = re.sub(self._KIND + '$', '', title, flags=re.I)
                 self.metadata.update(title=title.removeprefix('Official '), artist=artist.strip())
                 start = i + 1
-            elif s == 'Transpose' or re.search(r'\d views|^Author:|^(?:Tuning|Capo|Key|Tempo|Speed):', s):
+            elif (s == 'Transpose' or self._TRANSPOSE.fullmatch(s)
+                  or re.search(r'\d views|^Author:|^(?:Tuning|Capo|Key|Tempo|Speed):', s)):
                 start = i + 1
         self.header = lines[:start]
         self.lines = lines[start:]
 
     def extract_metadata(self) -> None:
         """Read metadata only from the header, never from lyrics or comments."""
+        offset = 0
         for line in self.header:
+            control = self._TRANSPOSE.search(line)
+            if control:
+                offset = int(control[1].replace('−', '-'))
+
+            # Plain-text copies can join adjacent fields, e.g. "B EKey: FCapo: 2".
+            line = re.sub(r'(?<=\S)(?=(?:Key|Capo|Tempo|Tuning):)', ' ', line)
             if 'Key:' in line:
                 match = re.search(r'Key:\s*([A-G][#b]?m?)', line)
                 if match:
@@ -177,6 +186,15 @@ class Tab2ChordPro:
                 match = re.search(r'Tuning:\s*((?:[A-G][#b]?(?:\s+|$)){4,8})', line)
                 if match:
                     self.metadata['tuning'] = ' '.join(match.group(1).split())
+
+        # UG already transposes the visible chords, but leaves Key at its
+        # original pitch. Match chordpro-tui's spelling for transposed keys.
+        if offset % 12 and 'key' in self.metadata:
+            notes = ('C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'G#', 'A', 'Bb', 'B')
+            key = self.metadata['key']
+            pitch = notes.index(key[0]) + key.count('#') - key.count('b')
+            minor = 'm' if key.endswith('m') else ''
+            self.metadata['key'] = notes[(pitch + offset) % 12] + minor
 
     # Keep numeric extensions (C4/7, E6/9, Eb7+) distinct from slash basses.
     _CHORD_TOKEN = re.compile(

@@ -91,6 +91,31 @@ class ImportTests(unittest.TestCase):
         html = HEADER + '<code><pre><span data-name="D7(b9)">D7(b9)</span> G\nHello  world</pre></code>'
         self.assertIn('[D7(b9)]Hello  [G]world', self.run_import(html))
 
+    def test_transposed_page_uses_displayed_key_and_keeps_all_strings(self):
+        html = (HEADER.split('<span>Tuning:')[0] + '<div>Tr. -5</div>'
+                '<span>Tuning: </span><span>E A D G B E</span>'
+                '<span>Key: </span><span>F</span><span>Capo: </span><span>No capo</span>'
+                '<code><pre><span data-name="F">C</span>   G\nOne two</pre></code>')
+        text = ('Left & Right Chords by Test Band\nTr. -5\n'
+                'Tuning: E A D G B EKey: FCapo: No capo\nC   G\nOne two')
+        expected = ('{title: Left & Right}\n{artist: Test Band}\n'
+                    '{key: C}\n{tuning: E A D G B E}\n\n[C]One [G]two\n')
+        self.assertEqual(self.run_import(html), expected)
+        self.assertEqual(self.run_import(text=text), expected)
+
+    def test_transpose_offsets_and_joined_metadata(self):
+        for control, key, expected in [('Tr. +3', 'Bbm', 'C#m'), ('Tr. −2', 'C#', 'B'),
+                                       ('Transpose', 'Db', 'Db'), ('Tr. 0', 'Db', 'Db')]:
+            with self.subTest(control=control):
+                text = (f'Test Chords by Band\n{control}\n'
+                        f'Tuning: D A D F# A DCapo: 2nd fretKey: {key}\nC\nGo')
+                chart = self.run_import(text=text)
+                self.assertIn(f'{{key: {expected}}}\n{{capo: 2}}\n{{tuning: D A D F# A D}}', chart)
+                self.assertIn('[C]Go', chart)
+        chart = self.run_import(text='Test Chords by Band\nTr. -5\nC\nGo')
+        self.assertNotIn('{key:', chart)
+        self.assertNotIn('Tr.', chart)
+
     def test_numeric_slashes_trailing_plus_and_inline_progressions(self):
         body = ('Intro: (D4/7  A7)\nD4/7\nFirst line\nD4/7     A7\nTwo more words\n'
                 'Ab7+\nNext line\nF\nSolo: (Em7   A7)\nFinal line')
