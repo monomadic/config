@@ -91,6 +91,22 @@ class ImportTests(unittest.TestCase):
         html = HEADER + '<code><pre><span data-name="D7(b9)">D7(b9)</span> G\nHello  world</pre></code>'
         self.assertIn('[D7(b9)]Hello  [G]world', self.run_import(html))
 
+    def test_numeric_slashes_trailing_plus_and_inline_progressions(self):
+        body = ('Intro: (D4/7  A7)\nD4/7\nFirst line\nD4/7     A7\nTwo more words\n'
+                'Ab7+\nNext line\nF\nSolo: (Em7   A7)\nFinal line')
+        # UG sometimes wraps only the first part of a chord in a span.
+        spans = body.replace('D4/7', '<span data-name="D4">D4</span>/7')
+        chart = self.run_import(HEADER + '<code><pre>' + spans + '</pre></code>')
+        self.assertEqual(chart, self.run_import(text=TEXT.replace(BODY, body)))
+        self.assertIn('{comment: Intro}\n[D4/7] [A7]\n[D4/7]First line', chart)
+        self.assertIn('[D4/7]Two more [A7]words\n[Ab7+]Next line', chart)
+        self.assertIn('[F]\n{comment: Solo}\n[Em7] [A7]\nFinal line', chart)
+
+    def test_only_labeled_chords_count_as_progressions(self):
+        html = HEADER + '<code><pre>Intro: (E6/9 G/B)</pre></code>'
+        self.assertIn('[E6/9] [G/B]', self.run_import(html))
+        self.assertIn('Solo: (play softly)', self.run_import(text='Solo: (play softly)\nF\nGo'))
+
     def test_unusable_html_falls_back(self):
         for html in ('<pre>unrelated</pre>', HEADER + '<code><pre>G\nLost',
                      HEADER + '<code><pre>G\n<div>Missing lyrics</div></pre></code>',

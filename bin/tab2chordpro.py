@@ -178,14 +178,21 @@ class Tab2ChordPro:
                 if match:
                     self.metadata['tuning'] = ' '.join(match.group(1).split())
 
-    # A single, fully-anchored chord token (e.g. F, Bb, Dm7, Fsus2, G/B).
+    # Keep numeric extensions (C4/7, E6/9, Eb7+) distinct from slash basses.
     _CHORD_TOKEN = re.compile(
-        r'^[A-G][#b]?(?:min|mi|m|aug|\+|dim|0|h)?(?:maj|Maj|M|Δ)?(?:\d+)?'
+        r'^[A-G][#b]?(?:min|mi|m|aug|\+|dim|0|h)?(?:maj|Maj|M|Δ)?(?:\d+(?:/\d+|\+)?)?'
         r'(?:sus\d?)?(?:add\d+)?(?:[b#]\d+)*(?:/[A-G][#b]?)?$'
     )
+    _PROGRESSION = re.compile(r'(Intro|Solo|Interlude|Outro)\s*:\s*\((.+)\)', re.I)
 
     def chord_row(self, line: str):
         """Keep original columns, including spaces before voicing markers."""
+        # A labeled progression stands alone. Only accept it when the entire
+        # parenthesized part parses as chords, so playing notes stay intact.
+        label = ''
+        progression = self._PROGRESSION.fullmatch(line.strip())
+        if progression:
+            label, line = progression.groups()
         chords = []
         repeat = ''
         for m in re.finditer(r'\S+', line):
@@ -204,7 +211,7 @@ class Tab2ChordPro:
                 repeat = token
             else:
                 return None
-        return (chords, repeat) if chords else None
+        return (chords, repeat, label) if chords else None
 
     def is_chord_line(self, line: str) -> bool:
         return self.chord_row(line) is not None
@@ -292,9 +299,11 @@ class Tab2ChordPro:
             row = self.chord_row(line)
             if row:
                 in_notes = False
-                chords, repeat = row
+                chords, repeat, label = row
+                if label:
+                    self._open_section(label)
                 following = self.lines[i] if i < len(self.lines) else ''
-                if (not repeat and following.strip() and not self.is_chord_line(following)
+                if (not label and not repeat and following.strip() and not self.is_chord_line(following)
                         and not self._SECTION.fullmatch(following.strip())
                         and not self._TAB.match(following)
                         and not following.strip().startswith(('***', '| '))):
