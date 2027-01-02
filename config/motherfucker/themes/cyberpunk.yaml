@@ -1,6 +1,6 @@
 style:
   panel_background: '#0D0221'
-  panel_opacity: 0.35
+  panel_opacity: 0.8
   panel_foreground: '#E8E3FF'
   item_foreground: '#E8E3FF'
   item_foreground_highlight: '#FBFF00'
@@ -9,7 +9,7 @@ style:
   selected_item_background: '#2A0A4A'
   selected_item_foreground: '#00F0A8'
   selected_item_opacity: 0.85
-  selected_item_border: '#3A1A5C'
+  selected_item_border: '#FF3493'
   selected_item_border_width: 1
   item_info_foreground: '#22D3EE'
   item_info_background: '#16103A'
@@ -18,3 +18,7 @@ style:
   cpu_alert_background: '#3A0B2A'
   border_width: 1
   border: '#2B1250'
+  font_family: AvenirNextCondensed-Bold
+  item_font_size: 18
+  panel_corner_radius: 4
+  selected_item_corner_radius: 1

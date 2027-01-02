@@ -13,3 +13,7 @@ style:
   running_dot: '#B8BB26'
   cpu_alert: '#FB4934'
   cpu_alert_background: '#442A26'
+  font_family: Rockwell-Regular
+  item_font_size: 16
+  panel_corner_radius: 8
+  selected_item_corner_radius: 3

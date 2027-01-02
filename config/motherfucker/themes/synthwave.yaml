@@ -1,7 +1,7 @@
 style:
   panel_background: '#44145F'
-  panel_opacity: 0.3
-  item_foreground_highlight: '#03EDF9'
+  panel_opacity: 0.78
+  item_foreground_highlight: '#FF91E0'
   selected_item_foreground_highlight: '#03EDF9'
   icon_foreground: '#03EDF9'
   selected_item_background: '#34294F'
@@ -13,3 +13,7 @@ style:
   running_dot: '#FF7EDB'
   cpu_alert: '#FF8B39'
   cpu_alert_background: '#3B2340'
+  font_family: Futura-MediumItalic
+  item_font_size: 17
+  panel_corner_radius: 12
+  selected_item_corner_radius: 4

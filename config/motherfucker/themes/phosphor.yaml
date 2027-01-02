@@ -2,7 +2,7 @@ style:
   panel_background: '#080603'
   panel_opacity: 0.94
   panel_foreground: '#FFEBC8'
-  item_foreground: '#B39F80'
+  item_foreground: '#D5B57E'
   selected_item_foreground: '#FFB000'
   item_foreground_highlight: '#FFB000'
   selected_item_foreground_highlight: '#FFFFFF'
@@ -18,3 +18,9 @@ style:
   cpu_alert_background: '#2E0612'
   border_width: 1
   border: '#FFB000'
+  font_family: GohuFont14NFM
+  item_font_size: 16
+  panel_corner_radius: 9
+  selected_item_corner_radius: 2
+  input_font_size: 24
+  item_info_opacity: 1.0

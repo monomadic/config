@@ -3,13 +3,18 @@ style:
   panel_opacity: 0.92
   panel_foreground: '#E8E6DC'
   item_foreground: '#E8E6DC'
-  item_foreground_highlight: '#D97757'
-  selected_item_foreground_highlight: '#D97757'
+  item_foreground_highlight: '#F29573'
+  selected_item_foreground_highlight: '#FFAC88'
   icon_foreground: '#C2734E'
-  selected_item_background: '#3A3936'
+  selected_item_background: '#48423D'
   selected_item_opacity: 0.9
   item_info_foreground: '#D6D3C7'
   item_info_background: '#3A3936'
   running_dot: '#D97757'
   cpu_alert: '#E0846A'
   cpu_alert_background: '#402C24'
+  font_family: Georgia
+  item_font_size: 16
+  panel_corner_radius: 14
+  selected_item_corner_radius: 6
+  selected_item_foreground: '#FFF9ED'

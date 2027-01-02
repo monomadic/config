@@ -18,3 +18,7 @@ style:
   cpu_alert_background: '#2A0C04'
   border_width: 1
   border: '#143D10'
+  font_family: Hack-Bold
+  item_font_size: 15
+  panel_corner_radius: 6
+  selected_item_corner_radius: 2
