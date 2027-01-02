@@ -18,7 +18,8 @@ style:
   cpu_alert_background: '#3A0B2A'
   border_width: 1
   border: '#2B1250'
-  font_family: AvenirNextCondensed-Bold
-  item_font_size: 18
+  font_family: GohuFont14NFM
+  item_font_size: 16
+  input_font_size: 24
   panel_corner_radius: 4
   selected_item_corner_radius: 1
